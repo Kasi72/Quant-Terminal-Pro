@@ -1062,7 +1062,8 @@ const COLUMNS: ColDef[] = [
       // ▲4 = 4+ consecutive days closeLoc≥70 (institutional accumulation streak)
       // ⚡V = vol acceleration ≥2x today vs yesterday + strong close
       // H = within 1% of 20d high (breakout ceiling proximity)
-      const accumTag  = accumFull ? ' 🌱' : accumPart ? ' 🌿' : '';
+      const bonusSfx  = (v4Bonus != null && v4Bonus > 0) ? `+${v4Bonus}` : '';
+      const accumTag  = accumFull ? ` 🌱${bonusSfx}` : accumPart ? ` 🌿${bonusSfx}` : '';
       const clStrkTag = (clStreak != null && clStreak >= 4) ? ` ▲${clStreak}` : '';
       const vAccTag   = (volAcc != null && volAcc >= 2.0 && (r.closeLoc ?? 0) >= 75) ? ' ⚡V' : '';
       const h20Tag    = (dist20dH != null && dist20dH <= 1.0) ? ' H' : '';
