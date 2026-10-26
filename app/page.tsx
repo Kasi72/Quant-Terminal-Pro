@@ -3667,11 +3667,11 @@ function HomePageInner() {
     // Build next state from ref (not React state) so rapid multi-track accumulates correctly
     // even before React re-renders. Update ref + localStorage synchronously BEFORE setTrackedTrades
     // so beforeunload always captures the latest trades regardless of React's render timing.
-    // Re-tracking replaces this symbol's open position; delete the old one in the cloud too,
-    // otherwise it returns on reload as a duplicate open trade.
-    const replaced = trackedTradesRef.current.filter(t => t.symbol === r.symbol && t.status === 'open');
+    // Re-tracking replaces ALL existing entries for this symbol (open + terminal) to prevent
+    // duplicate accumulation when a trade is re-added after hitting a target.
+    const replaced = trackedTradesRef.current.filter(t => t.symbol === r.symbol);
     for (const old of replaced) deleteTradeFromCloud(old.symbol, old.id);
-    const next = [...trackedTradesRef.current.filter(t => !(t.symbol === r.symbol && t.status === 'open')), trade];
+    const next = [...trackedTradesRef.current.filter(t => t.symbol !== r.symbol), trade];
     trackedTradesRef.current = next;
     try { const j = JSON.stringify(next); localStorage.setItem('qtp_tracked_trades', j); localStorage.setItem('qtp_tracked_trades_backup', j); } catch {}
     setTrackedTrades(next);
@@ -8280,7 +8280,7 @@ function HomePageInner() {
                     </div>
                   )}
                   {filteredSortedTrades.map(t => (
-                    <div key={t.symbol} className={`group relative border-b border-slate-800/50 border-l-2 transition-colors
+                    <div key={t.id ?? `${t.symbol}_${t.entryDate ?? ''}`} className={`group relative border-b border-slate-800/50 border-l-2 transition-colors
                       ${logSymbol === t.symbol ? 'bg-sky-900/25 border-l-sky-500' : isStagnantTrade(t) ? 'border-l-amber-600 bg-amber-950/10 hover:bg-amber-950/20' : 'border-l-transparent hover:bg-slate-800/40'}`}>
                       <button onClick={() => selectTrade(t.symbol)}
                         className="w-full text-left px-3 py-2 flex flex-col gap-0.5 pr-6">
