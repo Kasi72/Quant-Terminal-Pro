@@ -8195,7 +8195,7 @@ function HomePageInner() {
               <div className="flex-shrink-0 border-b border-slate-800 bg-[#090d14] px-3 py-2">
                 <div className="flex flex-wrap items-stretch gap-2">
                   {tradeLogStatCard('All Trade Log', tradeLogAllStats)}
-                  {tradeLogStatCard(logSearch || logFilter !== 'all' || logStatusFilter !== 'all' ? 'Visible List' : 'Current View', tradeLogVisibleStats, filteredSortedTrades.length)}
+                  {(logSearch || logFilter !== 'all' || logStatusFilter !== 'all') && tradeLogStatCard(`Filtered View (${filteredSortedTrades.length})`, tradeLogVisibleStats, filteredSortedTrades.length)}
                   <div className="min-w-[260px] flex-[1.2] rounded border border-slate-800 bg-slate-950/30 px-3 py-2">
                     <div className="text-[9px] font-bold uppercase tracking-wider text-slate-500">Resolution Rule</div>
                     <div className="mt-1 text-[11px] text-slate-400 leading-snug">
@@ -8210,8 +8210,8 @@ function HomePageInner() {
                 {/* Header */}
                 <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between flex-shrink-0">
                   <span className="text-[10px] text-sky-400 font-bold uppercase tracking-wider">Tracked</span>
-                  <span className={`text-[10px] font-bold ${tradeLogWrTone(tradeLogVisibleStats.winRate, tradeLogVisibleStats.decided)}`}>
-                    {tradeLogVisibleStats.decided > 0 ? `${tradeLogVisibleStats.winRate.toFixed(0)}% WR` : `${filteredSortedTrades.length}/${trackedTrades.length}`}
+                  <span className={`text-[10px] font-bold ${tradeLogWrTone(tradeLogAllStats.winRate, tradeLogAllStats.decided)}`}>
+                    {tradeLogAllStats.decided > 0 ? `${tradeLogAllStats.winRate.toFixed(0)}% WR` : `${filteredSortedTrades.length}/${trackedTrades.length}`}
                   </span>
                 </div>
                 {/* Search */}
