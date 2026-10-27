@@ -110,6 +110,10 @@ type Listener = (s: TradeSyncStatus) => void;
 const listeners = new Set<Listener>();
 let lastStatus: TradeSyncStatus = { pending: 0, rejected: [], error: null, localSaveFailed: false };
 
+export function clearSyncError(): void {
+  emit({ error: null, rejected: [] });
+}
+
 export function subscribeTradeSync(fn: Listener): () => void {
   listeners.add(fn);
   fn(lastStatus);

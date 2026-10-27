@@ -81,7 +81,7 @@ import {
   deleteTradeFromCloud, deleteAllTradesFromCloud,
   mergeUnsyncedInto, ensureTradeIds, getUnsyncedTrades, subscribeTradeSync, type TradeSyncStatus,
   markConfirmed, getPendingIds, wasConfirmed,
-  setOwnerToken, hasOwnerToken,
+  setOwnerToken, hasOwnerToken, clearSyncError,
 } from '@/lib/tradeSync';
 import { inferXgbScore } from '@/lib/xgbInfer';
 import { inferUCXgb, getUCXgbMeta } from '@/lib/ucXgbInfer';
@@ -5055,7 +5055,8 @@ function HomePageInner() {
           {tradeSync.error && <span>{tradeSync.error}.</span>}
           {tradeSync.localSaveFailed && <span>Browser storage is full, so unsaved trades may not survive a reload.</span>}
           <span className="text-red-400/80">{tradeSync.pending} kept on this device · retrying every minute</span>
-          <button onClick={() => syncTradesToCloud(trackedTradesRef.current)} className="ml-auto px-2 py-0.5 rounded border border-red-800 text-red-300 hover:bg-red-900/40 transition-colors">Retry now</button>
+          <button onClick={() => syncTradesToCloud(trackedTradesRef.current)} className="px-2 py-0.5 rounded border border-red-800 text-red-300 hover:bg-red-900/40 transition-colors ml-auto">Retry now</button>
+          <button onClick={clearSyncError} className="px-2 py-0.5 rounded border border-red-900 text-red-500 hover:bg-red-900/20 transition-colors" title="Dismiss warning">✕</button>
         </div>
       )}
 
