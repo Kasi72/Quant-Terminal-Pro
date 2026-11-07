@@ -61,16 +61,28 @@ export interface ValidationOptions {
 
 type Candle = ValidationCandle;
 
-// ─── ATR helper ──────────────────────────────────────────────────────────────
+// ─── ATR helper (Wilder's smoothing) ─────────────────────────────────────────
 function computeATR14(candles: Candle[], idx: number): number {
   if (idx < 1) return candles[0] ? candles[0].h - candles[0].l : 1;
-  const period = Math.min(14, idx);
-  let tr = 0;
-  for (let j = idx - period + 1; j <= idx; j++) {
+  const period = 14;
+  // Start from up to 3×period back so Wilder's EMA is well-converged
+  const start = Math.max(1, idx - period * 3);
+  // Seed: SMA over first min(period, available) bars
+  const initEnd = Math.min(start + period - 1, idx);
+  let atr = 0, count = 0;
+  for (let j = start; j <= initEnd; j++) {
     const hi = candles[j].h, lo = candles[j].l, pc = candles[j - 1]?.c ?? lo;
-    tr += Math.max(hi - lo, Math.abs(hi - pc), Math.abs(lo - pc));
+    atr += Math.max(hi - lo, Math.abs(hi - pc), Math.abs(lo - pc));
+    count++;
   }
-  return tr / period;
+  if (count > 0) atr /= count;
+  // Wilder's smoothing: ATR_n = (ATR_{n-1} × (period-1) + TR_n) / period
+  for (let j = initEnd + 1; j <= idx; j++) {
+    const hi = candles[j].h, lo = candles[j].l, pc = candles[j - 1].c;
+    const tr = Math.max(hi - lo, Math.abs(hi - pc), Math.abs(lo - pc));
+    atr = (atr * (period - 1) + tr) / period;
+  }
+  return atr > 0 ? atr : (candles[idx].h - candles[idx].l);
 }
 
 // ─── OBV 5-day slope ─────────────────────────────────────────────────────────
@@ -95,6 +107,32 @@ function obv5Slope(candles: Candle[], idx: number): number {
     den += (k - xMean) ** 2;
   }
   return den > 0 ? num / den : 0;
+}
+
+// ─── 2-period RSI (Wilder's smoothing, warmed from available history) ────────
+function computeRSI2(candles: Candle[], idx: number): number {
+  if (idx < 2) return 50;
+  const period = 2;
+  const warmLen = Math.min(14, idx);
+  const start = idx - warmLen;
+  // Seed: SMA avgGain/avgLoss from first 2 changes in the warm window
+  let avgGain = 0, avgLoss = 0;
+  const seedEnd = Math.min(start + period, idx);
+  for (let j = start + 1; j <= seedEnd; j++) {
+    const ch = candles[j].c - (candles[j - 1]?.c ?? candles[j].c);
+    if (ch > 0) avgGain += ch; else avgLoss -= ch;
+  }
+  avgGain /= period; avgLoss /= period;
+  // Wilder's smoothing for remaining bars in warm window
+  for (let j = seedEnd + 1; j <= idx; j++) {
+    const ch = candles[j].c - candles[j - 1].c;
+    const gain = ch > 0 ? ch : 0;
+    const loss = ch < 0 ? -ch : 0;
+    avgGain = (avgGain * (period - 1) + gain) / period;
+    avgLoss = (avgLoss * (period - 1) + loss) / period;
+  }
+  if (avgLoss < 0.001) return 100;
+  return 100 - 100 / (1 + avgGain / avgLoss);
 }
 
 // ─── EMA helper ──────────────────────────────────────────────────────────────
@@ -373,11 +411,7 @@ export function validateTrade(
       const nearStop = close >= reviewLevel || closeDistanceAtr <= 0.30;
       const closedAboveStop = close >= reviewLevel;
 
-      const ch1 = prev ? close - prev.c : 0;
-      const ch2 = prev2 && prev ? prev.c - prev2.c : 0;
-      const rsiG = prev2 ? ((ch1 > 0 ? ch1 : 0) + (ch2 > 0 ? ch2 : 0)) / 2 : 0;
-      const rsiL = prev2 ? ((ch1 < 0 ? -ch1 : 0) + (ch2 < 0 ? -ch2 : 0)) / 2 : 0;
-      const rsi2 = !prev2 ? 50 : rsiL < 0.001 ? 100 : 100 - 100 / (1 + rsiG / rsiL);
+      const rsi2 = computeRSI2(history, histIdx);
       const buyerDefense = lwPct > 20 || closeLoc > 65;
 
       const isSpring = atr14 > 0 && closedAboveStop && (reviewLevel - lo) <= 0.5 * atr14;
@@ -637,8 +671,9 @@ export function computeRollingStats(
   label: string,
 ): RollingStats {
   const closed = trades.filter(isTradeResolvedForWinRate).slice(-lastN);
-  const wins   = closed.filter(didReachFivePctTarget);
-  const losses = closed.filter(t => !didReachFivePctTarget(t));
+  // Status-based: validation page tracks Gate Cascade outcomes, not 5% MFE proxy
+  const wins   = closed.filter(t => t.status === 'hit_t1' || t.status === 'hit_t2' || t.status === 'hit_t3');
+  const losses = closed.filter(t => t.status === 'stopped' || t.status === 'expired');
   const maeTrades = closed.filter(t => getTradeMaePct(t) > 0);
   return {
     period:          label,

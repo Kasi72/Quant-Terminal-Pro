@@ -26,13 +26,14 @@ export function computeMfeMaeScatter(trades: TrackedTrade[]): MfeMaePoint[] {
   return trades
     .filter(t => isTradeResolvedForWinRate(t) && t.entryPrice > 0 && t.stopLoss > 0)
     .map(t => {
-      const pnlR = safe(getFivePctObjectiveR(t));
+      // Use actual stored pnlR (validator-computed weighted exit); fall back to 5% proxy only if absent
+      const pnlR = safe(t.pnlR != null ? t.pnlR : getFivePctObjectiveR(t));
       return {
         symbol: t.symbol,
         maeR: safe(getTradeMaeR(t)),
         mfeR: safe(getTradeMfeR(t)),
         pnlR,
-        winner: didReachFivePctTarget(t),
+        winner: t.status === 'hit_t1' || t.status === 'hit_t2' || t.status === 'hit_t3',
       };
     });
 }
@@ -115,10 +116,12 @@ export function computeOptimization(trades: TrackedTrade[]): OptimizationResult 
   const avgLossR = losses.length > 0 ? losses.reduce((s, t) => s + Math.abs(safe(getFivePctObjectiveR(t))), 0) / losses.length : 0;
   const expectancy = closed.length > 0 ? safe((wins.length / closed.length) * avgWinR - (losses.length / closed.length) * avgLossR) : 0;
 
-  // Simulate tighter stop (0.7R) — use stored maeR if available, else fall back to pnlR proxy
+  // Simulate tighter stop (0.7R)
   const tighterSurvive = closed.filter(t => {
-    if (getTradeMaeR(t) !== 0) return Math.abs(getTradeMaeR(t)) <= 0.7;
-    if (didReachFivePctTarget(t)) return false;
+    const maeR = getTradeMaeR(t);
+    if (maeR !== 0) return Math.abs(maeR) <= 0.7;
+    // maeR=0: trade never dipped below entry — survives any stop level (winners and near-entry exits)
+    if (t.status === 'hit_t1' || t.status === 'hit_t2' || t.status === 'hit_t3') return true;
     return Math.abs(t.pnlR ?? 0) <= 0.7;
   });
   const tighterWR = tighterSurvive.length > 0 ? tighterSurvive.filter(didReachFivePctTarget).length / tighterSurvive.length * 100 : 0;
@@ -145,12 +148,13 @@ export function computeOptimization(trades: TrackedTrade[]): OptimizationResult 
   // Optimal T1: highest rLevel where >60% trades reach
   const optimalT1R = mfeReachPct.filter(m => m.pctReaching >= 60).pop()?.rLevel ?? 1.0;
 
-  // Profit capture: avg actual R for winners / avg MFE R for same winners
+  // Profit capture: avg pnlR for ALL winners / avg MFE R for winners with positive MFE excursion
+  // Denominator excludes mfeR=0 to avoid division by zero; numerator uses all winners.
   const winsWithMfe = wins.filter(t => getTradeMfeR(t) > 0);
   const avgMfeR = winsWithMfe.length > 0
     ? winsWithMfe.reduce((s, t) => s + getTradeMfeR(t), 0) / winsWithMfe.length : 1;
-  const avgWinRForCapture = winsWithMfe.length > 0
-    ? winsWithMfe.reduce((s, t) => s + safe(getFivePctObjectiveR(t)), 0) / winsWithMfe.length : 0;
+  const avgWinRForCapture = wins.length > 0
+    ? wins.reduce((s, t) => s + safe(t.pnlR ?? getFivePctObjectiveR(t)), 0) / wins.length : 0;
   const profitCapturePct = avgMfeR > 0 ? safe(avgWinRForCapture / avgMfeR * 100) : 0;
 
   return {
@@ -168,36 +172,39 @@ export function computeOptimization(trades: TrackedTrade[]): OptimizationResult 
 export interface RegimePerf { regime: string; trades: number; winRate: number; avgR: number; expectancy: number; }
 
 export function computeRegimePerformance(trades: TrackedTrade[]): RegimePerf[] {
-  // Simple proxy: if entry was when Nifty trend was up/down
-  // Without stored regime data, use chronological buckets as a proxy.
-  const closed = trades.filter(isTradeResolvedForWinRate)
-    .sort((a, b) => (a.closedDate ?? a.entryDate ?? '').localeCompare(b.closedDate ?? b.entryDate ?? ''));
+  const closed = trades.filter(isTradeResolvedForWinRate);
   if (closed.length < 3) return [];
 
-  // Split into chronological halves as proxy for different regimes
-  const half = Math.floor(closed.length / 2);
-  const periods = [
-    { label: 'Earlier Trades', trades: closed.slice(0, half) },
-    { label: 'Recent Trades', trades: closed.slice(half) },
-  ];
+  // Group by calendar quarter — meaningful temporal segmentation vs arbitrary halves
+  const quarters = new Map<string, TrackedTrade[]>();
+  for (const t of closed) {
+    const dateStr = t.closedDate ?? t.entryDate ?? '';
+    if (!dateStr) continue;
+    const [y, mo] = dateStr.split('-').map(Number);
+    if (!y || !mo || isNaN(y) || isNaN(mo)) continue;
+    const q = Math.ceil(mo / 3);
+    const label = `${y} Q${q}`;
+    if (!quarters.has(label)) quarters.set(label, []);
+    quarters.get(label)!.push(t);
+  }
 
-  return periods.map(p => {
-    const wins = p.trades.filter(didReachFivePctTarget);
-    const avgR = p.trades.length > 0 ? p.trades.reduce((s, t) => s + safe(getFivePctObjectiveR(t)), 0) / p.trades.length : 0;
-    return {
-      regime: p.label, trades: p.trades.length,
-      winRate: p.trades.length > 0 ? safe(wins.length / p.trades.length * 100) : 0,
-      avgR: safe(avgR),
-      expectancy: (() => {
-        const pWins = p.trades.filter(didReachFivePctTarget);
-        const pLosses = p.trades.filter(t => !didReachFivePctTarget(t));
-        const wr2 = p.trades.length > 0 ? pWins.length / p.trades.length : 0;
-        const awr = pWins.length > 0 ? pWins.reduce((s, t) => s + safe(getFivePctObjectiveR(t)), 0) / pWins.length : 0;
-        const alr = pLosses.length > 0 ? pLosses.reduce((s, t) => s + Math.abs(safe(getFivePctObjectiveR(t))), 0) / pLosses.length : 0;
-        return safe(wr2 * awr - (1 - wr2) * alr);
-      })(),
-    };
-  });
+  const results: RegimePerf[] = [];
+  for (const [label, qt] of [...quarters.entries()].sort()) {
+    if (qt.length < 1) continue;
+    const wins = qt.filter(t => t.status === 'hit_t1' || t.status === 'hit_t2' || t.status === 'hit_t3');
+    const losses = qt.filter(t => t.status === 'stopped' || t.status === 'expired');
+    const wr = qt.length > 0 ? wins.length / qt.length : 0;
+    const awr = wins.length > 0 ? wins.reduce((s, t) => s + safe(t.pnlR ?? getFivePctObjectiveR(t)), 0) / wins.length : 0;
+    const alr = losses.length > 0 ? losses.reduce((s, t) => s + Math.abs(safe(t.pnlR ?? getFivePctObjectiveR(t))), 0) / losses.length : 0;
+    results.push({
+      regime: label,
+      trades: qt.length,
+      winRate: safe(wr * 100),
+      avgR: safe(qt.reduce((s, t) => s + safe(t.pnlR ?? getFivePctObjectiveR(t)), 0) / qt.length),
+      expectancy: safe(wr * awr - (1 - wr) * alr),
+    });
+  }
+  return results;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -255,7 +262,7 @@ export function computeConvictionCorrelation(trades: TrackedTrade[]): { points: 
 
 export interface EdgePoint { windowEnd: number; winRate: number; avgR: number; }
 
-export function computeEdgeDecay(trades: TrackedTrade[], windowSize = 5): { points: EdgePoint[]; trending: 'improving' | 'stable' | 'decaying' } {
+export function computeEdgeDecay(trades: TrackedTrade[], windowSize = 8): { points: EdgePoint[]; trending: 'improving' | 'stable' | 'decaying' } {
   const closed = trades.filter(t => isTradeResolvedForWinRate(t) && (t.closedDate || t.entryDate))
     .sort((a, b) => (a.closedDate ?? a.entryDate ?? '').localeCompare(b.closedDate ?? b.entryDate ?? ''));
   if (closed.length < windowSize) return { points: [], trending: 'stable' };
@@ -263,8 +270,8 @@ export function computeEdgeDecay(trades: TrackedTrade[], windowSize = 5): { poin
   const points: EdgePoint[] = [];
   for (let i = windowSize; i <= closed.length; i++) {
     const window = closed.slice(i - windowSize, i);
-    const wins = window.filter(didReachFivePctTarget).length;
-    const avgR = window.reduce((s, t) => s + safe(getFivePctObjectiveR(t)), 0) / windowSize;
+    const wins = window.filter(t => t.status === 'hit_t1' || t.status === 'hit_t2' || t.status === 'hit_t3').length;
+    const avgR = window.reduce((s, t) => s + safe(t.pnlR ?? getFivePctObjectiveR(t)), 0) / windowSize;
     points.push({ windowEnd: i, winRate: safe(wins / windowSize * 100), avgR: safe(avgR) });
   }
 
