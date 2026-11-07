@@ -7853,11 +7853,16 @@ function HomePageInner() {
 
           const eventRowCls = (events: TradeLogEvent[]) => {
             if (events.length === 0) return 'border-b border-slate-800/60 hover:bg-slate-800/30';
-            if (events.some(event => event.type === 'stopped')) return 'border-b border-red-900/40 bg-red-950/30 hover:bg-red-950/50';
-            if (events.some(event => event.type === 'stop_shielded')) return 'border-b border-cyan-900/40 bg-cyan-950/20 hover:bg-cyan-950/35';
+            // Terminal stop events — hard stop, trail stop, review exit, legacy 'stopped'
+            if (events.some(event => ['hard_stop', 'trail_stop', 'review_exit', 'stopped'].includes(event.type)))
+              return 'border-b border-red-900/40 bg-red-950/30 hover:bg-red-950/50';
+            // Shield events — wick shield, below-stop rescue, legacy 'stop_shielded'
+            if (events.some(event => ['wick_shield', 'below_stop_rescue', 'stop_shielded'].includes(event.type)))
+              return 'border-b border-cyan-900/40 bg-cyan-950/20 hover:bg-cyan-950/35';
             if (events.some(event => event.type === 'target_exit')) return 'border-b border-cyan-900/40 bg-cyan-950/20 hover:bg-cyan-950/35';
-            if (events.some(event => event.type === 'expired' || event.type === 'manual_close' || event.type === 'closed_early')) return 'border-b border-slate-700/40 bg-slate-800/30';
-            return 'border-b border-emerald-900/40 bg-emerald-950/25 hover:bg-emerald-950/40'; // any hit
+            if (events.some(event => ['expired', 'manual_close', 'closed_early'].includes(event.type)))
+              return 'border-b border-slate-700/40 bg-slate-800/30';
+            return 'border-b border-emerald-900/40 bg-emerald-950/25 hover:bg-emerald-950/40'; // any hit / review_exit_pending
           };
           const eventLabel = (eventType: TradeLogEventType) => {
             return <span className="font-semibold">{TRADE_EVENT_ICONS[eventType]}</span>;
@@ -8164,7 +8169,9 @@ function HomePageInner() {
                   : nextTarget
                     ? `→${nextTarget.label} ${fmt((nextTarget.price - row.close) / row.close * 100, 1)}% away`
                     : 'Target levels unavailable';
-                const dayLine = `D${String(row.day_num).padStart(2)} │ ${row.date} │ CMP ₹${fmt(row.close, 0)} │ ${vsSign}${fmt(vsE, 1)}% vs entry │ ${tgText} │ H:${fmt(row.high, 0)} L:${fmt(row.low, 0)} │ MFE ${row.mfe_pct >= 0 ? '+' : ''}${fmt(row.mfe_pct, 1)}% MAE –${fmt(row.mae_pct, 1)}%`;
+                const mfeStr = row.mfe_pct != null ? `+${fmt(row.mfe_pct, 1)}%` : '—';
+                const maeStr = row.mae_pct != null ? `–${fmt(row.mae_pct, 1)}%` : '—';
+                const dayLine = `D${String(row.day_num).padStart(2)} │ ${row.date} │ CMP ₹${fmt(row.close, 0)} │ ${vsSign}${fmt(vsE, 1)}% vs entry │ ${tgText} │ H:${fmt(row.high, 0)} L:${fmt(row.low, 0)} │ MFE ${mfeStr} MAE ${maeStr}`;
                 if (eventRow?.events.length) {
                   const eventText = eventRow.events
                     .map(event => `${TRADE_EVENT_ICONS[event.type]} ${event.detail}`)
@@ -8644,11 +8651,11 @@ function HomePageInner() {
 
                                   {/* MFE — green intensity */}
                                   <td className={`px-3 py-1.5 text-right font-mono tabular-nums ${mfeCls(row.mfe_pct)}`}>
-                                    +{fmt(row.mfe_pct, 2)}%
+                                    {row.mfe_pct != null ? `+${fmt(row.mfe_pct, 2)}%` : '—'}
                                   </td>
                                   {/* MAE — red intensity */}
                                   <td className={`px-3 py-1.5 text-right font-mono tabular-nums ${maeCls(row.mae_pct)}`}>
-                                    -{fmt(row.mae_pct, 2)}%
+                                    {row.mae_pct != null ? `-${fmt(row.mae_pct, 2)}%` : '—'}
                                   </td>
 
                                   <td className="px-3 py-1.5 text-left">
@@ -8657,13 +8664,15 @@ function HomePageInner() {
                                         <span key={`${event.type}-${eventIdx}`} className="inline-flex items-center gap-1">
                                           {eventLabel(event.type)}
                                           <span className={`text-[11px] font-medium ${
-                                            event.type === 'stopped'
+                                            ['hard_stop', 'trail_stop', 'review_exit', 'stopped'].includes(event.type)
                                               ? 'text-red-400'
-                                              : ['expired', 'manual_close', 'closed_early'].includes(event.type)
-                                                ? 'text-slate-400'
-                                                : event.type === 'stop_shielded' || event.type === 'target_exit'
-                                                  ? 'text-cyan-400'
-                                                  : 'text-emerald-400'
+                                              : ['wick_shield', 'below_stop_rescue', 'stop_shielded'].includes(event.type)
+                                                ? 'text-cyan-400'
+                                                : ['expired', 'manual_close', 'closed_early'].includes(event.type)
+                                                  ? 'text-slate-400'
+                                                  : event.type === 'target_exit'
+                                                    ? 'text-cyan-400'
+                                                    : 'text-emerald-400'
                                           }`}>
                                             {event.detail}
                                           </span>
