@@ -28,7 +28,7 @@ export const UC_SCORE_WEIGHTS = {
   //   VolR20=0.151, RSI2=-0.105 (negative!), UpperWick=-0.086, BodyPct=-0.059
   // clTrend/rsi2Vel: 4,941 rows logged but 0 labeled positives — held at manual until positives arrive
   closeLoc_pts:      11,   // v4: 16 (was 22; d=0.315 moderate, rebalanced vs stronger features)
-  rsi2_pts:           18.7,   // v4: 9 (was 16; d=-0.105 NEGATIVE — lower RSI = more UC hits, overweighted)
+  rsi2_pts:           9,   // v4: 9 (was 16; d=-0.105 NEGATIVE — lower RSI = more UC hits; 18.7 was erroneous manual override)
   clTrend_pts:       19.9,   // manual — no labeled positives in logged rows yet
   clTrend_neutral:    10,
   rsi2Vel_pts:       8.2,   // manual — no labeled positives in logged rows yet
