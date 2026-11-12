@@ -8081,7 +8081,7 @@ function HomePageInner() {
               <div className="mt-1 flex items-end justify-between gap-3">
                 <div>
                   <div className={`text-lg font-black leading-none ${tradeLogWrTone(stats.winRate, stats.decided)}`}>
-                    {stats.decided > 0 ? `${stats.winRate.toFixed(0)}%` : '—'}
+                    {stats.decided > 0 ? `${stats.winRate.toFixed(1)}%` : '—'}
                   </div>
                   <div className="text-[9px] text-slate-600 mt-0.5">5% WR</div>
                 </div>
