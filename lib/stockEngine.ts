@@ -412,7 +412,9 @@ export function analyzeStockMulti(candles: Candle[], symbol: string): MultiAnaly
     const minUC = PARAM_SETS[key].minUC;
     const ucGate = minUC === undefined || (r.ucScore ?? 0) >= minUC;
     const patternGate = !PARAM_SETS[key].patternOnly || r.stageSource === 'pattern';
-    if (ucGate && patternGate && ['BUY', 'STRONG_BUY', 'ULTRA_STRONG_BUY'].includes(r.stage)) {
+    // MP-SB+ gate: surface only at STRONG_BUY+ (OOS: WR 71.4→84.4%, PF 1.52→3.96 — enhancement_backtest_v2 2026-11-12)
+    const sbGate = key !== 'optimized_elite_10plus' || stageRank[r.stage] >= stageRank['STRONG_BUY'];
+    if (ucGate && patternGate && sbGate && ['BUY', 'STRONG_BUY', 'ULTRA_STRONG_BUY'].includes(r.stage)) {
       passedSets.push(key);
     }
     if (ucGate && (!best || stageRank[r.stage] > stageRank[best.stage] ||
@@ -539,6 +541,7 @@ export const PARAM_SETS: Record<ParamSetKey, ParamSet> = {
     minVolatilityExpansionRatio: 1.4, minCandleQualityScore: 2,
     maxCloseAboveZonePct: 8.0,
     minZonePivotCount: 2,                                                                    // Q4: ZL6+Q4 OOS WR 75% Wilson 46.0% n=8 (vs baseline 37.6%)
+    minUC: 55,                                                                               // SB+-UC55: WR 71.4→84.4% PF 1.52→3.96 (enhancement_backtest_v2 2026-11-12)
   },
   // ✅ Grid-optimised v13 — 1616-stock sweep, n=294, WR=56.8%, Wilson=51.09%, PF=1.933
   // ✅ ChatGPT forensic v12 — 1616-stock sweep, n=54, WR=70.4%, Wilson=57.2%, PF=3.656
@@ -907,7 +910,7 @@ const ARCHETYPE_EXIT_DEFAULTS: Partial<Record<ParamSetKey, { targetPct: number; 
   optimized_ultraselective_8plus: { targetPct: 3.0, slAtrMult: 2.5, maxHoldBars: 15 },              // v18: TP 1.5→3%, H 12→15 — OOS WR=79.2% PF=3.07 avgPnL=+1.64% ✅ (v16: PF=1.88)
   sniper_95plus:                  { targetPct: 3.0, slAtrMult: 2.5, maxHoldBars: 8  },              // v20: TP 1.5→3% — R:R 0.30→0.60, tpsl_optimizer v2 found TP=5% PF=5.25 (was v15: PF=2.94 R:R=0.30)
   circuit_breaker_v2:             { targetPct: 10.0, slAtrMult: 2.5, maxHoldBars: 5  },             // v25 (2026-10-23): TP=10% (UC gap 10-20%, capture run-up before), H≤5 (UC within 3d of setup)
-  ors_prime_reversal:             { targetPct: 5,   slAtrMult: 2.5, maxHoldBars: 5  },              // v15: unchanged — OOS WR=84.6% PF=3.76 ✅
+  ors_prime_reversal:             { targetPct: 3,   slAtrMult: 2.5, maxHoldBars: 8  },              // v16: TP 5→3%, H 5→8 — OOS WR 96.6% PF 16.55 (enhancement_backtest_v2 2026-11-12) ✅
 };
 
 function archetypeKeyFromHint(archetypeHint: string): ParamSetKey | null {
@@ -3466,6 +3469,8 @@ function analyzeEMAStack(candles: Candle[]): AnalysisResult {
   if (!_forensicMode && turnover20 < 10_000_000) return base;
   const vAvg20 = (endIdx - tStart) > 0 ? vSum / (endIdx - tStart) : 1;
   const volRatio20 = vAvg20 > 0 ? sig.v / vAvg20 : 0;
+  // EMA-Vol gate: vol<1.5× avg excluded (OOS: WR 78.9% n=19 vs 68.4% n=57 — enhancement_backtest_v2 2026-11-12)
+  if (!_forensicMode && volRatio20 < 1.5) return { ...base, conditionsMet: 0, totalConditions: 6, archetypeType: 'EMAStack', archetypeConditions: 0, archetypeTotal: 6 };
   const tech = archetypeTech(candles, endIdx);
 
   // Strict EMAStack sweet spot: crossover remains fresh, but the post-signal
