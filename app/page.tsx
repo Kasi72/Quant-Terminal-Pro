@@ -3597,13 +3597,15 @@ function HomePageInner() {
       return;
     }
     if (isWatchOnlySignal(r)) {
-      const why = (r as AnalysisResult & { ccWatchOnly?: boolean }).ccWatchOnly
-        ? 'CC Precision, which has no out-of-sample edge'
-        : r.patternStage && r.patternStage !== r.stage && r.conditionsMet > 0
-          ? `a UC-score upgrade (UC ${r.ucScore?.toFixed(0) ?? '?'}) of a ${r.patternStage.replace('_', '-')} pattern`
-          : `a UC-score promotion (UC ${r.ucScore?.toFixed(0) ?? '?'}) with no chart pattern behind it`;
-      alert(`👁 ${r.symbol} is watch-only: its stage comes from ${why}. Over 2023-26 these hit +5% only ~55-56% of the time with a flat-to-negative average. Not tracked.`);
-      return;
+      const isCCOnly = (r as AnalysisResult & { ccWatchOnly?: boolean }).ccWatchOnly;
+      if (isCCOnly) {
+        alert(`⛔ ${r.symbol} is watch-only: CC Precision has no out-of-sample edge. Not tracked.`);
+        return;
+      }
+      const why = r.patternStage && r.patternStage !== r.stage && r.conditionsMet > 0
+        ? `a UC-score upgrade (UC ${r.ucScore?.toFixed(0) ?? '?'}) of a ${r.patternStage.replace(/_/g, '-')} pattern`
+        : `a UC-score promotion (UC ${r.ucScore?.toFixed(0) ?? '?'}) with no chart pattern`;
+      if (!confirm(`👁 ${r.symbol} is watch-only: stage from ${why}.\n\nBacktest 2023-26: ~55-56% WR, flat-to-negative average. No guaranteed edge.\n\nTrack anyway?`)) return;
     }
     // Surgical gate: hard-reject before save — belt-and-suspenders after display filter
     if (isSurgicallyBlockedSignal(r)) {
