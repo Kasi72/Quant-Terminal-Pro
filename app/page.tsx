@@ -1124,7 +1124,8 @@ const COLUMNS: ColDef[] = [
                   && (stats?.guppyCompressed === true || stats?.guppyUltraCompressed === true)
                   && r.closeLoc >= 30 && r.closeLoc <= 58
                   && (r.nearBreakoutTier === 'IMMINENT' || r.nearBreakoutTier === 'NEAR' || r.nearBreakoutTier === 'WATCH');
-      const isOpr  = (!r.sector || r.sector === '')
+      const sector = (r as any).sector as string | undefined;
+      const isOpr  = (!sector || sector === '')
                   && (stats?.guppySpreadPct ?? 0) >= 12
                   && uc != null && uc >= 65 && uc <= 85
                   && (r.stage === 'PRE_BREAKOUT' || r.stage === 'BUY' || r.stage === 'EARLY_INFLECTION');
@@ -1133,26 +1134,28 @@ const COLUMNS: ColDef[] = [
       return '—';
     },
     numVal: r => {
-      const uc    = (r as any).ucScore as number | undefined;
-      const stats = (r as any).stats   as Record<string, any> | undefined;
+      const uc     = (r as any).ucScore as number | undefined;
+      const stats  = (r as any).stats   as Record<string, any> | undefined;
+      const sector = (r as any).sector  as string | undefined;
       const isCoil = (r.stage === 'COMPRESSION_WATCH' || r.stage === 'EARLY_INFLECTION')
                   && (stats?.guppyCompressed === true || stats?.guppyUltraCompressed === true)
                   && r.closeLoc >= 30 && r.closeLoc <= 58
                   && (r.nearBreakoutTier === 'IMMINENT' || r.nearBreakoutTier === 'NEAR' || r.nearBreakoutTier === 'WATCH');
-      const isOpr  = (!r.sector || r.sector === '')
+      const isOpr  = (!sector || sector === '')
                   && (stats?.guppySpreadPct ?? 0) >= 12
                   && uc != null && uc >= 65 && uc <= 85
                   && (r.stage === 'PRE_BREAKOUT' || r.stage === 'BUY' || r.stage === 'EARLY_INFLECTION');
       return isCoil ? 2 : isOpr ? 1 : 0;
     },
     cellClass: r => {
-      const uc    = (r as any).ucScore as number | undefined;
-      const stats = (r as any).stats   as Record<string, any> | undefined;
+      const uc     = (r as any).ucScore as number | undefined;
+      const stats  = (r as any).stats   as Record<string, any> | undefined;
+      const sector = (r as any).sector  as string | undefined;
       const isCoil = (r.stage === 'COMPRESSION_WATCH' || r.stage === 'EARLY_INFLECTION')
                   && (stats?.guppyCompressed === true || stats?.guppyUltraCompressed === true)
                   && r.closeLoc >= 30 && r.closeLoc <= 58
                   && (r.nearBreakoutTier === 'IMMINENT' || r.nearBreakoutTier === 'NEAR' || r.nearBreakoutTier === 'WATCH');
-      const isOpr  = (!r.sector || r.sector === '')
+      const isOpr  = (!sector || sector === '')
                   && (stats?.guppySpreadPct ?? 0) >= 12
                   && uc != null && uc >= 65 && uc <= 85
                   && (r.stage === 'PRE_BREAKOUT' || r.stage === 'BUY' || r.stage === 'EARLY_INFLECTION');
