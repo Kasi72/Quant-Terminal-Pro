@@ -1113,6 +1113,53 @@ const COLUMNS: ColDef[] = [
       if (s >= 70) return 'text-amber-500';
       return s >= 50 ? 'text-slate-300' : 'text-slate-500';
     } },
+  { key: 'ucArchetype', label: '🏷 Arc', width: 68, align: 'center',
+    headerTipHtml: '<div class="rt-hdr">🏷 UC Archetype — Brain V3 DNA Pattern</div>'
+      + '<div class="rt-row"><div><span class="rt-badge bg-teal">🌀 COIL</span></div><div><div class="rt-desc">Archetype 2: Coiled Launch — stage COMPRESSION_WATCH/EARLY_INFLECTION + Guppy compressed + mid-range close (30–58%) + near breakout zone. Spring-loading setup: 100% T1 hit rate in pbfb_uc_events sample (N=12). Classic operator accumulation before ignition.</div></div></div>'
+      + '<div class="rt-row"><div><span class="rt-badge bg-amber">🔁 OPR</span></div><div><div class="rt-desc">Archetype 3: Serial Operator — no sector code + Guppy spread ≥12% (operator always active) + UC score 65–85 (sweet spot beats extreme scores). Repeat UC stock, operator permanently positioned, mid-score zone outperforms Apex in repeat-event rate.</div></div></div>',
+    fmt: r => {
+      const uc    = (r as any).ucScore as number  | undefined;
+      const stats = (r as any).stats   as Record<string, any> | undefined;
+      const isCoil = (r.stage === 'COMPRESSION_WATCH' || r.stage === 'EARLY_INFLECTION')
+                  && (stats?.guppyCompressed === true || stats?.guppyUltraCompressed === true)
+                  && r.closeLoc >= 30 && r.closeLoc <= 58
+                  && (r.nearBreakoutTier === 'IMMINENT' || r.nearBreakoutTier === 'NEAR' || r.nearBreakoutTier === 'WATCH');
+      const isOpr  = (!r.sector || r.sector === '')
+                  && (stats?.guppySpreadPct ?? 0) >= 12
+                  && uc != null && uc >= 65 && uc <= 85
+                  && (r.stage === 'PRE_BREAKOUT' || r.stage === 'BUY' || r.stage === 'EARLY_INFLECTION');
+      if (isCoil) return '🌀 COIL';
+      if (isOpr)  return '🔁 OPR';
+      return '—';
+    },
+    numVal: r => {
+      const uc    = (r as any).ucScore as number | undefined;
+      const stats = (r as any).stats   as Record<string, any> | undefined;
+      const isCoil = (r.stage === 'COMPRESSION_WATCH' || r.stage === 'EARLY_INFLECTION')
+                  && (stats?.guppyCompressed === true || stats?.guppyUltraCompressed === true)
+                  && r.closeLoc >= 30 && r.closeLoc <= 58
+                  && (r.nearBreakoutTier === 'IMMINENT' || r.nearBreakoutTier === 'NEAR' || r.nearBreakoutTier === 'WATCH');
+      const isOpr  = (!r.sector || r.sector === '')
+                  && (stats?.guppySpreadPct ?? 0) >= 12
+                  && uc != null && uc >= 65 && uc <= 85
+                  && (r.stage === 'PRE_BREAKOUT' || r.stage === 'BUY' || r.stage === 'EARLY_INFLECTION');
+      return isCoil ? 2 : isOpr ? 1 : 0;
+    },
+    cellClass: r => {
+      const uc    = (r as any).ucScore as number | undefined;
+      const stats = (r as any).stats   as Record<string, any> | undefined;
+      const isCoil = (r.stage === 'COMPRESSION_WATCH' || r.stage === 'EARLY_INFLECTION')
+                  && (stats?.guppyCompressed === true || stats?.guppyUltraCompressed === true)
+                  && r.closeLoc >= 30 && r.closeLoc <= 58
+                  && (r.nearBreakoutTier === 'IMMINENT' || r.nearBreakoutTier === 'NEAR' || r.nearBreakoutTier === 'WATCH');
+      const isOpr  = (!r.sector || r.sector === '')
+                  && (stats?.guppySpreadPct ?? 0) >= 12
+                  && uc != null && uc >= 65 && uc <= 85
+                  && (r.stage === 'PRE_BREAKOUT' || r.stage === 'BUY' || r.stage === 'EARLY_INFLECTION');
+      if (isCoil) return 'text-teal-300 font-semibold';
+      if (isOpr)  return 'text-amber-300 font-semibold';
+      return 'text-slate-600';
+    } },
   { key: 'dnaMatch', label: '🧬 DNA', width: 72, align: 'center',
     headerTipHtml: '<div class="rt-hdr">🧬 >5% Hunt DNA Match</div>'
       + '<div class="rt-row"><div><span class="rt-badge bg-emerald">What</span></div><div><div class="rt-desc">Which statistically mined DNA clause(s) fired for this stock. Derived from 2,975 labeled rows (2026-09-12). Each clause independently predicts >5% next-day gain at 15–23% precision (4–6× random).</div></div></div>'
@@ -1611,7 +1658,7 @@ const COLUMNS: ColDef[] = [
 type ScannerSubTab = 'overview' | 'screening' | 'tradeplan' | 'momentum' | 'statistics' | 'advanced' | 'all';
 
 const SUBTAB_KEYS: Record<ScannerSubTab, Set<string>> = {
-  overview: new Set(['symbol','sector','conviction','stage','confluenceScore','archetypeType','sat_signal','inflectionScore','confidence','cmp','dayChg','atr14pct','candle','candleDNA','guppy','pe_entry','pe_tact','pe_risk','pe_rr','pe_rr_verdict','brain','ucScore','pcaScore','monster','zone_exp','atr_state','vol_badge','rs_rank','tf_align','momentumScore','statsScore','ors_reversal','nearBrk','brkTier','xgbScore','survivalProb','bayesWR','dd52WH','missing','track_btn']),
+  overview: new Set(['symbol','sector','conviction','stage','confluenceScore','archetypeType','sat_signal','inflectionScore','confidence','cmp','dayChg','atr14pct','candle','candleDNA','guppy','pe_entry','pe_tact','pe_risk','pe_rr','pe_rr_verdict','brain','ucScore','ucArchetype','pcaScore','monster','zone_exp','atr_state','vol_badge','rs_rank','tf_align','momentumScore','statsScore','ors_reversal','nearBrk','brkTier','xgbScore','survivalProb','bayesWR','dd52WH','missing','track_btn']),
   screening: new Set(['symbol','stage','clDep','clHP','clElt','clUS','clSN','ors_reversal','volRatio20','atrPct14Pctl120','zone_atr','closeLoc','upperWickPct','ultraPrecisionScore','volatilityExpansionRatio']),
   tradeplan: new Set(['symbol','stage','cmp','candle','guppy','ema10','ema21','ema55','sma200','pe_er','pe_entry','pe_tact','pe_risk','pe_rr','pe_rr_verdict','pe_rps','pe_t1','pe_t2','pe_t3r','pivot_pp','pivot_r1','pivot_s1','pe_gap','pe_gATR','pe_status','pe_valid','pe_chT1','pe_chT2','track_btn']),
   momentum: new Set(['symbol','stage','sat_signal','archetypeType','confluenceScore','brain','ucScore','pcaScore','monster','candleDNA','momentumScore','emaAligned','higherLow','volDryUp','obvSlope','adx14','gapRR','rsNifty','clenow','ultraPrecisionScore','volatilityExpansionRatio','volRatio20']),
