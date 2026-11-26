@@ -157,6 +157,7 @@ export interface TrackedTrade {
   hit7pct?: boolean;   // price ever crossed entry × 1.07
   hit10pct?: boolean;  // price ever crossed entry × 1.10
   qty?: number;
+  plannedRiskPct?: number;  // stop-distance % at entry = (entry - stop) / entry × 100 (tacticalRiskPct)
   daysHeld?: number;
   notes?: string;
   targetLog?: Array<{ target: 'T1' | 'T2' | 'T3'; day: number; date: string; price: number; fraction: number }>;

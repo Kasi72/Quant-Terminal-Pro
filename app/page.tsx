@@ -3670,11 +3670,16 @@ function HomePageInner() {
     const MACRO_SECTORS = ['O&G', 'CEMENT', 'MTL'];
     const entrySector = getSectorTag(r.symbol);
     if (MACRO_SECTORS.includes(entrySector) && !confirm(`⚠ ${r.symbol} is in ${entrySector} — macro-sensitive sector (0 wins in live log). Valid in a rotation cycle; consider 0.5× size. Continue?`)) return;
-    // Risk warning: check if adding this trade exceeds 5% total risk
+    // Real stop-exposure check: sum actual pe_risk (stop-distance %) across open positions + new trade
     const openTrades = trackedTradesRef.current.filter(t => t.status === 'open' && t.symbol !== r.symbol);
-    // Each open trade risks 1% of account; new trade adds another 1%
-    const totalRiskPct = (openTrades.length + 1) * 1;
-    if (totalRiskPct > 5 && !confirm(`⚠ Total risk will be ${totalRiskPct.toFixed(1)}% of account (exceeds 5% max recommended). Continue?`)) return;
+    const openRiskSum = openTrades.reduce((sum, t) => {
+      const riskPct = t.plannedRiskPct ?? (t.entryPrice > 0 ? getTradeRiskPerShare(t) / t.entryPrice * 100 : 1);
+      return sum + riskPct;
+    }, 0);
+    const newTradeRisk = r.priceEngine.tacticalRiskPct > 0 ? r.priceEngine.tacticalRiskPct : 1;
+    const totalRiskPct = openRiskSum + newTradeRisk;
+    const RISK_CAP = 30; // ~5-6 NSE trades at avg 5-6% stop-distance each
+    if (totalRiskPct > RISK_CAP && !confirm(`⚠ Total stop exposure: ${totalRiskPct.toFixed(1)}% across ${openTrades.length + 1} positions (avg ${(totalRiskPct / (openTrades.length + 1)).toFixed(1)}%/trade, new trade: ${newTradeRisk.toFixed(1)}%). Cap: ${RISK_CAP}%. Continue?`)) return;
 
     // P0: snapshot the features Brain v3 needs to learn from at entry time —
     // captured here once, since they can drift (RS rank, ATR state, etc.)
@@ -3706,6 +3711,7 @@ function HomePageInner() {
       atr14AtEntry: r.priceEngine.atr14AtEntry > 0 ? r.priceEngine.atr14AtEntry : undefined,
       maxHoldBars: r.priceEngine.maxHoldBars,
       breakoutTier: r.priceEngine.breakoutTier ?? 'B',
+      plannedRiskPct: r.priceEngine.tacticalRiskPct > 0 ? r.priceEngine.tacticalRiskPct : undefined,
     };
     // Same check the server applies: a trade it would reject can never be saved to the cloud.
     const plausible: boolean = isPlausibleTrade(trade);
