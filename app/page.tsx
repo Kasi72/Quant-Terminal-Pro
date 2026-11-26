@@ -3649,8 +3649,7 @@ function HomePageInner() {
     if (isWatchOnlySignal(r)) {
       const isCCOnly = (r as AnalysisResult & { ccWatchOnly?: boolean }).ccWatchOnly;
       if (isCCOnly) {
-        alert(`⛔ ${r.symbol} is watch-only: CC Precision has no out-of-sample edge. Not tracked.`);
-        return;
+        if (!confirm(`⚠ ${r.symbol} is watch-only: CC Precision has no out-of-sample edge in backtest (2023-26). Watch position only — no proven setup. Track anyway?`)) return;
       }
       const why = r.patternStage && r.patternStage !== r.stage && r.conditionsMet > 0
         ? `a UC-score upgrade (UC ${r.ucScore?.toFixed(0) ?? '?'}) of a ${r.patternStage.replace(/_/g, '-')} pattern`
