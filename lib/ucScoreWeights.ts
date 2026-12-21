@@ -28,7 +28,7 @@ export const UC_SCORE_WEIGHTS = {
   //   VolR20=0.151, RSI2=-0.105 (negative!), UpperWick=-0.086, BodyPct=-0.059
   // clTrend/rsi2Vel: 4,941 rows logged but 0 labeled positives — held at manual until positives arrive
   closeLoc_pts:      11,   // v4: 16 (was 22; d=0.315 moderate, rebalanced vs stronger features)
-  rsi2_pts:           18.8,   // v4: 9 (was 16; d=-0.105 NEGATIVE — lower RSI = more UC hits; 18.7 was erroneous manual override)
+  rsi2_pts:           9,   // v4: 9 (d=-0.105 NEGATIVE — lower RSI = more UC hits)
   clTrend_pts:       20.9,   // manual — no labeled positives in logged rows yet
   clTrend_neutral:    10.5,
   rsi2Vel_pts:       8,   // manual — no labeled positives in logged rows yet
@@ -39,12 +39,12 @@ export const UC_SCORE_WEIGHTS = {
   zoneTight_neutral:  4,   // unchanged
   upperWick_pts:      8,   // v4: 8 (was 4; d=-0.086 negative = lower wick = better, doubled)
   upperWick_neutral:  3.5, // v4: 3.5 (was 2; raised proportionally)
-  volAccel_pts:      2.5,   // v4: 12 (was 10; d=0.553 via vol_pre5 proxy, strong)
+  volAccel_pts:      12,   // v4: 12 (was 10; d=0.553 via vol_pre5 proxy, strong)
   volAccel_neutral:   1.3,
 
   // Step-function vol bonus — thresholds fixed, pts are what we scale
-  volBonus_3x5:  6,   // v4: 16 (was 12; vol surge most reliable UC precursor)
-  volBonus_2x:    2.5, // v4: 6.5 (was 5)
+  volBonus_3x5:  16,   // v4: 16 (was 12; vol surge most reliable UC precursor)
+  volBonus_2x:    6.5, // v4: 6.5 (was 5)
   volBonus_1x5:   1,   // unchanged
 
   // Categorical bonuses (not auto-scaled — ratios are empirical, not Cohen's d)

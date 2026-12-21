@@ -272,7 +272,7 @@ export function getTradeMaeR(t: TrackedTrade): number {
 }
 
 export function didReachFivePctTarget(t: TrackedTrade): boolean {
-  return getTradeMfePct(t) >= FIVE_PCT_WIN_THRESHOLD;
+  return t.hit5pct === true || getTradeMfePct(t) >= FIVE_PCT_WIN_THRESHOLD;
 }
 
 // Blended P&L matching the backtest simulator's partial-exit model (50%@T1, 30%@T2, 20%@T3).
@@ -455,9 +455,9 @@ export function computeTierTargetBreakdown(trades: TrackedTrade[]): TierRow[] {
         atT1:    ts.filter(t => t.status === 'hit_t1').length,
         atT2:    ts.filter(t => t.status === 'hit_t2').length,
         atT3:    ts.filter(t => t.status === 'hit_t3').length,
-        hit5:    ts.filter(t => t.hit5pct).length,
-        hit7:    ts.filter(t => t.hit7pct).length,
-        hit10:   ts.filter(t => t.hit10pct).length,
+        hit5:    ts.filter(t => t.hit5pct  || getTradeMfePct(t) >= 5).length,
+        hit7:    ts.filter(t => t.hit7pct  || getTradeMfePct(t) >= 7).length,
+        hit10:   ts.filter(t => t.hit10pct || getTradeMfePct(t) >= 10).length,
         stopped: ts.filter(t => t.status === 'stopped').length,
         expired: ts.filter(t => t.status === 'expired' || t.status === 'closed_early' || t.status === 'manual_close').length,
         decided: decided.length,

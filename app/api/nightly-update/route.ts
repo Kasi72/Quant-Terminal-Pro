@@ -618,6 +618,17 @@ export async function GET(req: NextRequest) {
           if (terminalDate && bar.date >= terminalDate) break;
         }
 
+        // Persist peak MFE for terminal trades so WR uses historical data, not live price
+        if (isTerminalTrade(updated) && cumMfe > 0) {
+          const withMfe = { ...updated, mfePct: cumMfe };
+          const { error: mfeUpsertErr } = await db
+            .from('tracked_trades')
+            .upsert(toRow(withMfe), { onConflict: 'id' });
+          if (mfeUpsertErr) {
+            summary.errors.push(`${trade.symbol}: mfe upsert failed: ${mfeUpsertErr.message}`);
+          }
+        }
+
         const derivedEvents = deriveTradeEventRows(updated, priceRows);
         const logRows: Record<string, unknown>[] = priceRows.map((row, index) => {
           const events = derivedEvents[index]?.events ?? [];
