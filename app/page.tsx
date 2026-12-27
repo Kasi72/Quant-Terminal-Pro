@@ -55,6 +55,7 @@ import {
   computeSelfAdaptiveTrend, getArchetypeExitDefaults,
   type AnalysisResult, type ParamSetKey, type StageRating, type Candle,
   type SelfAdaptiveTrendResult,
+  ensurePriceLevels,
 } from '@/lib/stockEngine';
 import { applyRelativeStrength, applyPostScanRules, niftyRegimeMultiplier } from '@/lib/marketContext';
 import { NIFTY_PRESETS } from '@/lib/niftyPresets';
@@ -3640,6 +3641,19 @@ function HomePageInner() {
 
   // Track a trade (#2)
   function trackTrade(r: AnalysisResult) {
+    if (!(r.priceEngine.plannedEntry > 0 && r.priceEngine.target5 > r.priceEngine.plannedEntry)) {
+      const history = candleCache[r.symbol];
+      const index = history?.findIndex(bar =>
+        new Date((bar.ts + 19800) * 1000).toISOString().slice(0, 10) === r.lastDate
+      ) ?? -1;
+      if (history && index >= 14 && r.priceEngine.plannedEntry === 0) {
+        r = ensurePriceLevels({ ...r }, history.slice(0, index + 1));
+      }
+      if (!(r.priceEngine.plannedEntry > 0 && r.priceEngine.target5 > r.priceEngine.plannedEntry)) {
+        alert(`${r.symbol}: No valid entry and target for this signal. Rescan the stock and select a setup with price levels.`);
+        return;
+      }
+    }
     // Before the first load finishes the trade list is empty; tracking now would overwrite the
     // saved local copy with just this trade.
     if (!tradesLoadedRef.current) {
