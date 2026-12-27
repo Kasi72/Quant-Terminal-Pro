@@ -4604,7 +4604,10 @@ const ARCH_PRICE_HINT: Record<string, string> = {
 // Stages promoted after the archetype pass (ucScore / RSI2 / relative-strength synthesis) never had
 // price levels computed, so they carried an all-zero price engine and were tracked with entry 0.
 export function ensurePriceLevels(result: AnalysisResult, candles: Candle[]): AnalysisResult {
-  if (!ACTIONABLE_STAGES.has(result.stage) || (result.priceEngine?.plannedEntry ?? 0) > 0) return result;
+  const early = result.stage === 'EARLY_INFLECTION';
+  if (!early && !ACTIONABLE_STAGES.has(result.stage)) return result;
+  if (result.priceEngine?.plannedEntry > 0 && result.priceEngine.target5 > result.priceEngine.plannedEntry) return result;
+  if (early && candles.length < 15) return result;
   const endIdx = candles.length - 1;
   const sig = candles[endIdx];
   if (!sig || sig.c <= 0) return result;
@@ -4613,6 +4616,11 @@ export function ensurePriceLevels(result: AnalysisResult, candles: Candle[]): An
   const sw10Low = endIdx >= 9 ? Math.min(...candles.slice(endIdx - 9, endIdx + 1).map(b => b.l)) : sw5Low;
   const wyckoffStop = computeWyckoffStop(candles, endIdx, sw10Low, atr14);
   const pe = archetypePriceEngine(sig.c, atr14, sw5Low, ARCH_PRICE_HINT[result.archetypeType ?? ''] ?? '', wyckoffStop);
+  if (early) {
+    pe.target5 = Math.round(pe.plannedEntry * 105) / 100;
+    pe.target7 = Math.round(pe.plannedEntry * 107) / 100;
+    pe.target10 = Math.round(pe.plannedEntry * 110) / 100;
+  }
   pe.breakoutTier = result.priceEngine?.breakoutTier ?? pe.breakoutTier;
   result.priceEngine = pe;
   return result;

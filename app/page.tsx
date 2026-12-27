@@ -3640,13 +3640,26 @@ function HomePageInner() {
   const sizing = useMemo(() => computeSizingMode(trackedTrades), [trackedTrades]);
 
   // Track a trade (#2)
-  function trackTrade(r: AnalysisResult) {
+  async function trackTrade(r: AnalysisResult) {
     if (!(r.priceEngine.plannedEntry > 0 && r.priceEngine.target5 > r.priceEngine.plannedEntry)) {
-      const history = candleCache[r.symbol];
-      const index = history?.findIndex(bar =>
+      let history = candleCache[r.symbol];
+      const signalIndex = (bars: Candle[]) => bars.findIndex(bar =>
         new Date((bar.ts + 19800) * 1000).toISOString().slice(0, 10) === r.lastDate
-      ) ?? -1;
-      if (history && index >= 14 && r.priceEngine.plannedEntry === 0) {
+      );
+      let index = signalIndex(history ?? []);
+      if (index < 14 && r.stage === 'EARLY_INFLECTION' && r.lastDate) {
+        try {
+          const fresh = await fetchOHLCVClient(r.symbol);
+          if (fresh.resolvedSymbol === r.symbol) {
+            history = fresh.candles;
+            index = signalIndex(history);
+          }
+        } catch {
+          alert(`${r.symbol}: Could not load price history for ${r.lastDate}. Please retry.`);
+          return;
+        }
+      }
+      if (history && index >= 14) {
         r = ensurePriceLevels({ ...r }, history.slice(0, index + 1));
       }
       if (!(r.priceEngine.plannedEntry > 0 && r.priceEngine.target5 > r.priceEngine.plannedEntry)) {
