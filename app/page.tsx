@@ -87,7 +87,6 @@ import {
 import { inferXgbScore } from '@/lib/xgbInfer';
 import { inferUCXgb, getUCXgbMeta } from '@/lib/ucXgbInfer';
 import { inferUCLoggerXgb, getUCLoggerXgbMeta } from '@/lib/ucLoggerXgbInfer';
-import { calibrateUCScore } from '@/lib/ucCalibration';
 import { formatSurvivalLabel } from '@/lib/survivalInfer';
 import {
   computeConviction, getSectorTag, computeScanStats, generateJournalMarkdown,
@@ -596,6 +595,7 @@ const COLUMNS: ColDef[] = [
     numVal: r => computeConviction(r),
     cellClass: () => '' },
   { key: 'stage',     label: 'Stage',       width: 155, align: 'left',
+    numVal: r => ['NO_SIGNAL','COMPRESSION_WATCH','EARLY_INFLECTION','PRE_BREAKOUT','BUY','STRONG_BUY','ULTRA_STRONG_BUY'].indexOf(r.stage),
     headerTipHtml: '<div class="rt-hdr">Stage — Classification Logic</div>'
       + '<div class="rt-row"><div><span class="rt-badge bg-neon">ULTRA STRONG BUY</span></div><div><div class="rt-desc">100% conditions met + score ≥ archetype ultraT threshold (88-85 depending on archetype). Rarest — full pattern + peak quality.</div></div></div>'
       + '<div class="rt-row"><div><span class="rt-badge bg-cyan">STRONG BUY</span></div><div><div class="rt-desc">≥75% conditions met + score ≥62. Strong multi-condition confirmation.</div></div></div>'
@@ -706,18 +706,16 @@ const COLUMNS: ColDef[] = [
     fmt: r => r.priceEngine.breakoutTier === 'A+' ? '★ A+' : r.priceEngine.breakoutTier === 'A' ? '✓ A' : 'B',
     numVal: r => r.priceEngine.breakoutTier === 'A+' ? 3 : r.priceEngine.breakoutTier === 'A' ? 2 : 1,
     cellClass: r => r.priceEngine.breakoutTier === 'A+' ? 'text-emerald-400 font-bold bg-green-900/30 px-1 rounded' : r.priceEngine.breakoutTier === 'A' ? 'text-blue-400 font-semibold' : 'text-slate-600' },
-  { key: 'xgbScore', label: 'XGB%', width: 56, align: 'center',
-    headerTipHtml: '<div class="rt-hdr">UC Logger XGBoost — P(+5% next day)</div><div class="rt-row"><div><span class="rt-badge bg-neon">What</span></div><div><div class="rt-desc">ML model trained on pbfb_uc_logger with direct next-day +5% label (AUC=0.77). Captures escape archetype (oversold doji) the DNA clauses miss. Auto-retrains monthly.</div></div></div><div class="rt-row"><div><span class="rt-badge bg-emerald">≥70%</span></div><div><div class="rt-desc">High confidence — model expects ≥5% next-day move.</div></div></div><div class="rt-row"><div><span class="rt-badge bg-yellow">55-70%</span></div><div><div class="rt-desc">Moderate — signal exists but below conviction threshold.</div></div></div><div class="rt-row"><div><span class="rt-badge bg-dim">—</span></div><div><div class="rt-desc">Model not yet trained (run node scripts/train_uc_xgb_js.js).</div></div></div>',
-    fmt: r => (r as any).loggerXgbScore != null ? `${Math.round((r as any).loggerXgbScore * 100)}%` : r.xgbScore != null ? `${Math.round(r.xgbScore * 100)}%` : '—',
-    numVal: r => (r as any).loggerXgbScore ?? r.xgbScore ?? 0,
-    cellClass: r => { const s = (r as any).loggerXgbScore ?? r.xgbScore; return s == null ? 'text-slate-600' : s >= 0.70 ? 'text-emerald-400 font-bold' : s >= 0.55 ? 'text-yellow-400' : 'text-red-400'; } },
+  { key: 'xgbScore', label: 'XGB (retired)', width: 100, align: 'center',
+    headerTipHtml: 'Retired model. Historical output only, not a trade probability.',
+    fmt: r => (r as any).loggerXgbScore?.toFixed(3) ?? '—',
+    cellClass: () => 'text-slate-500' },
   { key: 'survivalProb', label: '5d·10d', width: 88, align: 'center',
-    headerTipHtml: '<div class="rt-hdr">Survival Probability — Time to +5%</div><div class="rt-row"><div><span class="rt-badge bg-cyan">What</span></div><div><div class="rt-desc">Kaplan-Meier empirical probability of reaching +5% by day 5 and day 10, per archetype. Fitted on 672 historical signal outcomes from NIFTY ALL1783 CSVs.</div></div></div><div class="rt-row"><div><span class="rt-badge bg-emerald">High</span></div><div><div class="rt-desc">MomentumPocket and VolumeFootprint archetypes historically reach +5% fastest.</div></div></div><div class="rt-row"><div><span class="rt-badge bg-dim">Use</span></div><div><div class="rt-desc">Higher 5d% = expect faster move. Size accordingly or use tighter holding window.</div></div></div>',
+    headerTipHtml: 'Historical +5% hit rates by strategy, not individual stock forecasts.',
     fmt: r => r.survivalLabel ?? '—',
-    numVal: r => 0,
     cellClass: () => 'text-slate-400 text-[10px]' },
-  { key: 'bayesWR', label: 'B-WR%', width: 60, align: 'center',
-    headerTipHtml: '<div class="rt-hdr">Bayesian Win Rate (Beta-Binomial)</div><div class="rt-row"><div><span class="rt-badge bg-cyan">What</span></div><div><div class="rt-desc">Posterior mean win rate per archetype, combining OOS priors with live pbfb_uc_events outcomes. Updates nightly via brain worker.</div></div></div><div class="rt-row"><div><span class="rt-badge bg-neon">Prior</span></div><div><div class="rt-desc">CC=67% · VF=81% · MP=90% · EMA=78% · PS=75%. Live outcomes tighten the posterior as trades accumulate.</div></div></div>',
+  { key: 'bayesWR', label: 'WR prior', width: 80, align: 'center',
+    headerTipHtml: 'Fixed historical win-rate prior for the strategy. Not a live estimate.',
     fmt: r => { const wr = BAYES_WR[r.archetypeType ?? '']; return wr != null ? `${Math.round(wr * 100)}%` : '—'; },
     numVal: r => BAYES_WR[r.archetypeType ?? ''] ?? 0,
     cellClass: r => { const wr = BAYES_WR[r.archetypeType ?? '']; return wr == null ? 'text-slate-600' : wr >= 0.80 ? 'text-emerald-400 font-bold' : wr >= 0.70 ? 'text-yellow-400' : 'text-slate-400'; } },
@@ -1002,28 +1000,13 @@ const COLUMNS: ColDef[] = [
       + '<div class="rt-row"><div><span class="rt-badge bg-orange">Sizing</span></div><div><div class="rt-desc">90+: A+ (1.5% risk) · 75+: Good (1%) · 60+: Avg (0.75%) · 45+: Weak (0.5%) · &lt;45: Skip</div></div></div>'
       + '<div class="rt-row"><div><span class="rt-badge bg-neon">Learning</span></div><div><div class="rt-desc">Gets smarter every trade. LOW confidence until 50+ trades, then patterns emerge.</div><div class="rt-hit hit-green">Pure Bayesian math · No external AI · YOUR personal edge</div></div></div>',
     fmt: () => '', numVal: () => 0, cellClass: () => '' },
-  { key: 'ucScore', label: '🔮 UC', width: 95, align: 'right',
-    headerTipHtml: '<div class="rt-hdr">🔮 UC Goldmine Score — Brain V3 Stage-Aware + V4 Multi-Candle Fingerprint</div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-cyan">What</span></div><div><div class="rt-desc">Brain V3 pre-UC detection score with stage-aware intelligence. Calibrated probability displayed (%). Blended: formula + Brain Vectorize neighbor rate (B:xx% suffix). V4 multi-candle fingerprint: 🌱 3-candle accumulation seq, 🌿 2-candle seq, ▲N streak, ⚡V vol ignition, H near 20d high.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-purple">⚡ Elite</span></div><div><div class="rt-desc">Vol20≥2x AND VolPre5≥2x AND CL≥65 AND RSI2≥60 → 77.8% actionable (backtest n=27). Dual-vol surge confirms no single-period artefact. Highest precision tier.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-neon">🎯 Strong</span></div><div><div class="rt-desc">Vol≥3x AND CloseLoc≥75 AND RSI2≥70 → ~62-68% actionable (triple-lock).</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-fuchsia-400">△ Apex</span></div><div><div class="rt-desc">ucScore ≥90 — OOS price backtest (1416 stocks, 2023-2026): WR=70.8%, PF=1.44, MFE≥8%=39.2% (N=120). Best confirmed score tier. Fuchsia color.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-neon">🏆 Goldmine</span></div><div><div class="rt-desc">Vol≥3x AND (CloseLoc≥75 OR RSI2≥70) — OOS backtest: WR=67.6%, PF=1.66, MFE≥8%=58.8% (N=34). Nearly 60% reach +8% intraday at some point during hold window.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-lime">🟢 PRE-BRK</span></div><div><div class="rt-desc">Stage = PRE_BREAKOUT with quality candle. PBFB backtest N=123 labeled: 94.3% T1 precision.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-amber">⚠ Weak PB</span></div><div><div class="rt-desc">PRE_BREAKOUT with doji/gravestone candle (body&lt;22 AND wick&gt;40). 7/7 miss fingerprint — demoted to EARLY_INFLECTION.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-slate">W· removed</span></div><div><div class="rt-desc">Brain V3 WATCH classification removed from display. OOS backtest: WATCH WR=58.5% PF=0.90 underperforms COLD WR=59.9% PF=0.99 — no predictive edge over baseline. Treated same as COLD.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-sky">Z· prefix</span></div><div><div class="rt-desc">Brain V3 ZONE classification — compression detected (zoneTightness&lt;6%) but vol still quiet (&lt;2x). Mirrors "zone_only": spring loading but operator ignition not yet. Blue color.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-violet">🎖 PRE-UC</span></div><div><div class="rt-desc">ucScore 70–89 (not Elite/Strong/Goldmine/Apex) — pbfb_uc_events N=32 hit_t1=100%: near-certain UC event imminent. OOS price backtest shows 70-79 as caution (WR=57.9%), but event-level precision is highest in this tier.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-orange">🔔 CW</span></div><div><div class="rt-desc">Stage = COMPRESSION_WATCH — volatility compression detected. Spring loading before breakout ignition. Watch for BUY stage trigger in 1-3 sessions.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-teal">B:xx suffix</span></div><div><div class="rt-desc">Brain Vectorize neighbor hit rate — % of historically similar D-1 fingerprints (32-dim vector) that hit UC next day. Only shown for BUY/PRE_BREAKOUT signals once Brain worker responds.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-slate">N★ suffix</span></div><div><div class="rt-desc">Feature confluence: count of 7 key UC discriminants firing. Shown only when ≥5 fire — OOS backtest: 5 hits WR=66.7% PF=1.28, MFE≥8%=36% (N=75). Hits=4 has no edge (PF=0.91).</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-rose">🔥N suffix</span></div><div><div class="rt-desc">UC streak: stock has appeared in UC watchlist (score≥35) for N consecutive trading days. Streak≥2 = persistent setup. Streak≥3 = likely operator accumulation in progress.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-yellow">Tiers</span></div><div><div class="rt-desc">≥90 △ Apex (WR=70.8% PF=1.44) · 🏆 Goldmine flag (WR=67.6% PF=1.66) · 80-89 emerald · 70-79 ⚠ amber (worst OOS bucket: WR=57.9% PF=0.85) · 50-69 neutral · &lt;50 dim</div><div class="rt-hit hit-green">OOS 1416 stocks 2023-2026 · 70-79 range is counter-intuitively the danger zone — treated as caution in UI</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-sky">💧→💥 Dry+Surge</span></div><div><div class="rt-desc">Vol D-4:D-2 quiet vs D-1 explosion relative to quiet period. Deep dry-up then surge≥4x = operator accumulation. Adds up to 8pts.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-indigo">📅 Weekly Rsn</span></div><div><div class="rt-desc">Last-5d pseudo-weekly range: close_loc≥70 AND body≥25 = stock closing strong at weekly scale too. Multi-timeframe alignment adds 6pts — confirms daily setup is not an isolated candle.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-rose">🧲 Magnet</span></div><div><div class="rt-desc">Price within 3% below a round-number ceiling (₹100/250/500/1000…) AND close_loc≥70. Round numbers are operator targets — approaching one with strength = spring release. Adds 4pts when active.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-teal">🌀 Coiled</span></div><div><div class="rt-desc">Candle morphology: body&lt;25% AND upper wick&lt;20%. Hammer/dragonfly pattern — stock traded down intraday, recovered fully to high with no distribution overhead. K-means N=1,000 UC events: 34.6% UC-proxy rate vs 27% baseline (+7.6pp). Adds 5pts. Gravestone (body&lt;25 AND wick&gt;35) penalised -4pts — mirrors PRE_BREAKOUT quality gate.</div></div></div>'
-      + '<div class="rt-row"><div><span class="rt-badge bg-orange">Backtest</span></div><div><div class="rt-desc">1,000 UC events · D-1 · ROC AUC 0.846 · PBFB N=1500 stored events · Feature set 2 added 2026-08-12 · Morphology K-means added 2026-08-12</div></div></div>',
+  { key: 'eligibilityUC', label: 'Gate UC', width: 75, align: 'right',
+    fmt: r => r.eligibilityUC?.toFixed(0) ?? '—', numVal: r => r.eligibilityUC ?? -1 },
+  { key: 'forensicReview', label: 'Forensic review', width: 310, align: 'left',
+    fmt: r => r.forensicReview?.length ? r.forensicReview.map(c => `${c.pass ? '✓' : '✗'} ${c.label}: ${c.value}`).join(' · ') : '—',
+    numVal: r => r.forensicReview?.filter(c => !c.pass).length ?? -1 },
+  { key: 'ucScore', label: 'Adjusted UC', width: 100, align: 'right',
+    headerTipHtml: 'Adjusted UC score out of 100. Includes post-scan adjustments and is not a probability. Gate UC is the score before those adjustments.',
     fmt: r => {
       const s         = (r as any).ucScore        as number  | undefined;
       const el        = (r as any).ucElite        as boolean | undefined;
@@ -1045,7 +1028,7 @@ const COLUMNS: ColDef[] = [
       const dist20dH  = (r as any).distBelow20dHighPct as number | undefined;
       const v4Bonus   = (r as any).ucV4Bonus        as number  | undefined;
       if (s == null) return '—';
-      const prob      = `${calibrateUCScore(s)}%`;
+      const prob      = String(s);
       // Brain Vectorize neighbor rate — only shown for BUY/PB signals once worker responds
       const brainTag  = brainRate != null ? ` B:${Math.round(brainRate * 100)}` : '';
       // Streak badge — shown when stock appeared in UC watchlist ≥2 consecutive trading days
@@ -1084,7 +1067,6 @@ const COLUMNS: ColDef[] = [
       if (cls === 'ZONE')              return `Z· ${prob}${streakTag}${v4Tag}${wrTag}`;
       // COMPRESSION_WATCH stage: spring loading, watch for BUY in 1-3 sessions
       if (r.stage === 'COMPRESSION_WATCH') return `${prob} 🔔${streakTag}${v4Tag}${cltTag}${wrTag}`;
-      // Brain V3 goldmine: uc≥70 = near-certain UC event (pbfb_uc_events N=32 hit_t1=100%)
       if (s >= 70)                     return `${prob} 🎖${streakTag}${v4Tag}${cltTag}${wrTag}`;
       return `${prob}${hitsTag}${streakTag}${v4Tag}${cltTag}${wrTag}`;
     },
@@ -1661,20 +1643,22 @@ const COLUMNS: ColDef[] = [
     } },
 ];
 
-type ScannerSubTab = 'overview' | 'screening' | 'tradeplan' | 'momentum' | 'statistics' | 'advanced' | 'all';
+type ScannerSubTab = 'overview' | 'research' | 'screening' | 'tradeplan' | 'momentum' | 'statistics' | 'advanced' | 'all';
 
 const SUBTAB_KEYS: Record<ScannerSubTab, Set<string>> = {
-  overview: new Set(['symbol','sector','conviction','stage','confluenceScore','archetypeType','sat_signal','inflectionScore','confidence','cmp','dayChg','atr14pct','candle','candleDNA','guppy','pe_entry','pe_buy_limit','pe_tact','pe_risk','pe_rr','pe_rr_verdict','brain','ucScore','ucArchetype','pcaScore','monster','zone_exp','atr_state','vol_badge','rs_rank','tf_align','momentumScore','statsScore','ors_reversal','nearBrk','brkTier','xgbScore','survivalProb','bayesWR','dd52WH','missing','track_btn']),
+  overview: new Set(['symbol','stage','archetypeType','cmp','pe_entry','pe_buy_limit','pe_tact','pe_risk','volRatio20','upperWickPct','atr14pct','eligibilityUC','pe_valid','track_btn']),
+  research: new Set(['symbol','stage','archetypeType','guppy','eligibilityUC','ucScore','forensicReview','pcaScore','statsScore','momentumScore','brain','rs_rank','candleDNA']),
   screening: new Set(['symbol','stage','clDep','clHP','clElt','clUS','clSN','ors_reversal','volRatio20','atrPct14Pctl120','zone_atr','closeLoc','upperWickPct','ultraPrecisionScore','volatilityExpansionRatio']),
   tradeplan: new Set(['symbol','stage','cmp','candle','guppy','ema10','ema21','ema55','sma200','pe_er','pe_entry','pe_buy_limit','pe_tact','pe_risk','pe_rr','pe_rr_verdict','pe_rps','pe_t1','pe_t2','pe_t3r','pivot_pp','pivot_r1','pivot_s1','pe_gap','pe_gATR','pe_status','pe_valid','pe_chT1','pe_chT2','track_btn']),
   momentum: new Set(['symbol','stage','sat_signal','archetypeType','confluenceScore','brain','ucScore','pcaScore','monster','candleDNA','momentumScore','emaAligned','higherLow','volDryUp','obvSlope','adx14','gapRR','rsNifty','clenow','ultraPrecisionScore','volatilityExpansionRatio','volRatio20']),
-  statistics: new Set(['symbol','stage','statsScore','guppy','ttmSqz','ttmMom','rsi14','cci34','volZ','bbPctl','hurst','dd52WH','pct52WL','brkTier','sharpe','insBar']),
+  statistics: new Set(['symbol','stage','archetypeType','survivalProb','bayesWR','statsScore','guppy','ttmSqz','ttmMom','rsi14','cci34','volZ','bbPctl','hurst','dd52WH','pct52WL','brkTier','sharpe','insBar']),
   advanced: new Set(['symbol','stage','adv_utbot','adv_score','adv_fer','adv_cusum','adv_mwc','adv_tram','adv_cleanmom','adv_regime','adv_vram','adv_pic']),
   all: new Set(/* all keys — handled below */),
 };
 
 const SUBTAB_META: Array<{ key: ScannerSubTab; label: string; emoji: string; color: string; tip: string; tipColor: string }> = [
-  { key: 'overview',   label: 'Overview',    emoji: '📊', color: '#60a5fa', tip: 'Key columns: Stage, Conviction, Entry, R:R, Verdict, RS Rank', tipColor: 'blue' },
+  { key: 'overview', label: 'Overview', emoji: '📊', color: '#60a5fa', tip: 'Entry, buy limit, stop and risk', tipColor: 'blue' },
+  { key: 'research', label: 'Research', emoji: '🔬', color: '#22d3ee', tip: 'Gate UC is the original score. Forensic checks are diagnostic only.', tipColor: 'cyan' },
   { key: 'screening',  label: 'Screening',   emoji: '🔬', color: '#a78bfa', tip: 'Screening parameters: ATR, zone, volume ratios, UPS, CQS', tipColor: 'purple' },
   { key: 'tradeplan',  label: 'Trade Plan',  emoji: '💰', color: '#34d399', tip: 'Full trade engine: Entry, Stop, Targets, R:R, Gap%, EMAs', tipColor: 'green' },
   { key: 'momentum',   label: 'Momentum',    emoji: '📈', color: '#fb923c', tip: 'Momentum quality: EMA alignment, OBV, ADX, vol dry-up', tipColor: 'orange' },
@@ -1686,7 +1670,8 @@ const SUBTAB_META: Array<{ key: ScannerSubTab; label: string; emoji: string; col
 function getVisibleColumns(subtab: ScannerSubTab) {
   if (subtab === 'all') return COLUMNS;
   const keys = SUBTAB_KEYS[subtab];
-  return COLUMNS.filter(c => keys.has(c.key));
+  const columns = COLUMNS.filter(c => keys.has(c.key));
+  return subtab === 'overview' ? [...keys].flatMap(key => columns.filter(c => c.key === key)) : columns;
 }
 
 function getTableWidth(cols: ColDef[]) { return cols.reduce((s, c) => s + c.width, 0); }
@@ -1860,7 +1845,8 @@ function HomePageInner() {
   const [skippedDeadCount, setSkippedDeadCount] = useState(0);
   const [stageFilter, setStageFilter] = useState<StageRating | 'ALL'>('ALL');
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
-  const [sortCol, setSortCol] = useState('inflectionScore');
+  const [sortCol, setSortCol] = useState('stage');
+  const [strongOnly, setStrongOnly] = useState(false);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [globalSearch, setGlobalSearch] = useState('');
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
@@ -3568,6 +3554,9 @@ function HomePageInner() {
       return minUC === 0 || ((r as any).ucScore ?? 0) >= minUC;
     });
 
+    if (strongOnly) rows = rows.filter(r => r.paramSetKey === 'optimized_deployable_20plus' &&
+      (r.stage === 'STRONG_BUY' || r.stage === 'ULTRA_STRONG_BUY') && isTradePromotedSignal(r));
+
     // Quick filter (#8)
     if (quickFilter !== 'all') {
       const qf = QUICK_FILTERS.find(f => f.key === quickFilter);
@@ -3610,7 +3599,7 @@ function HomePageInner() {
       }
       return cmp;
     });
-  }, [results, stageFilter, multiStageFilter, globalSearch, colFilters, sortCol, sortDir, secondarySortCol, secondarySortDir, visibleColumns, quickFilter]);
+  }, [results, stageFilter, multiStageFilter, globalSearch, colFilters, sortCol, sortDir, secondarySortCol, secondarySortDir, visibleColumns, quickFilter, strongOnly]);
 
   const selectedResult = useMemo(
     () => results.find(r => r.symbol === selectedSymbol) ?? null,
@@ -10976,7 +10965,10 @@ function HomePageInner() {
                   {st.emoji} {st.label}
                 </button>
               ))}
-              <span className="ml-auto text-[10px] text-slate-600">{visibleColumns.length} cols</span>
+              <button aria-pressed={strongOnly} onClick={() => setStrongOnly(v => !v)}
+                className={`ml-auto px-2 h-6 border rounded text-[11px] whitespace-nowrap ${strongOnly ? 'text-emerald-300 border-emerald-500' : 'text-slate-300 border-slate-700'}`}>
+                VF Strong Buy+ {strongOnly ? '✓' : ''}
+              </button>
             </div>
           )}
 
@@ -11088,11 +11080,12 @@ function HomePageInner() {
                     <tr>
                       {visibleColumns.map(col => (
                         <th key={col.key}
-                          onClick={(e) => handleSort(col.key, e.shiftKey)}
+                          onClick={col.key === 'survivalProb' || col.key === 'bayesWR' ? undefined : (e) => handleSort(col.key, e.shiftKey)}
                           {...(col.headerTipHtml ? { 'data-tip-html': col.headerTipHtml } : {})}
                           style={{ width: col.width, minWidth: col.width }}
                           className={[
-                            'px-2 py-2 font-medium border-b border-slate-700 whitespace-nowrap select-none cursor-pointer hover:bg-slate-800/60 transition-colors',
+                            'px-2 py-2 font-medium border-b border-slate-700 whitespace-nowrap select-none',
+                            col.key === 'survivalProb' || col.key === 'bayesWR' ? 'cursor-default' : 'cursor-pointer hover:bg-slate-800/60 transition-colors',
                             col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left',
                             sortCol === col.key ? 'text-indigo-400 bg-slate-800/40' : secondarySortCol === col.key ? 'text-cyan-500 bg-slate-800/20' : 'text-slate-500',
                             col.headerTipHtml ? 'underline decoration-dotted decoration-slate-600 underline-offset-4' : '',

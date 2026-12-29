@@ -245,6 +245,8 @@ export interface AnalysisResult {
   // Feature weights derived from actionable vs on_radar Cohen's d:
   //   closeLoc(d=0.55)→40pts, rsi2(d=0.43)→25pts, vol(d=0.27)→20pts, range(d=0.23)→10pts, body(d=0.17)→5pts
   ucScore?: number;        // 0-100 composite UC probability score
+  eligibilityUC?: number;
+  forensicReview?: ChecklistItem[];
   ucGoldmine?: boolean;    // Vol>3x + (CL>75 OR RSI2>70) → ~58-60% UC precision (entry tier)
   ucStrong?: boolean;      // Vol>3x + CL>75 → 70.8% UC precision (goldmine N=24, 2026-08-11)
   ucElite?: boolean;       // Vol>3x + CL>75 + (Body>50 OR UW<20) → 75-78% UC precision (goldmine N=18-20)
@@ -4523,6 +4525,11 @@ export function analyzeStock(candles: Candle[], paramSetKey: ParamSetKey, enrich
 
   ensurePriceLevels(result, candles);
   if (enrich && !forensicMode) {
+    result.eligibilityUC = result.ucScore;
+    const params = PARAM_SETS[paramSetKey];
+    if (params.forensic && result.advanced && result.stage.includes('BUY')) {
+      result.forensicReview = evaluateForensicOverlay(params, result.candleDNA, result.advanced, result.stats).checklist;
+    }
     applyTradeEligibility(result);
   }
   return result;
