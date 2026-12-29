@@ -55,7 +55,7 @@ import {
   computeSelfAdaptiveTrend, getArchetypeExitDefaults,
   type AnalysisResult, type ParamSetKey, type StageRating, type Candle,
   type SelfAdaptiveTrendResult,
-  ensurePriceLevels,
+  ensurePriceLevels, fixedTradeTargets, nextSessionBuyLimit,
 } from '@/lib/stockEngine';
 import { applyRelativeStrength, applyPostScanRules, niftyRegimeMultiplier } from '@/lib/marketContext';
 import { NIFTY_PRESETS } from '@/lib/niftyPresets';
@@ -327,9 +327,7 @@ function signalQualityTier(r: AnalysisResult): number {
 function isTradePromotedSignal(r: AnalysisResult): boolean {
   if (!isActionableSignal(r)) return false;
   if (isWatchOnlySignal(r)) return false;
-  if (r.tradePromoted === false) return false;
-  if (r.tradePromoted === true) return true;
-  return true;
+  return r.tradePromoted === true && r.priceEngine.tradeValid;
 }
 
 // Volume Thrust Badge — calibrated on 3,802 signals across 1,617 NSE stocks.
@@ -827,6 +825,10 @@ const COLUMNS: ColDef[] = [
     fmt: r => r.priceEngine.plannedEntry > 0 ? r.priceEngine.plannedEntry.toFixed(2) : '—',
     numVal: r => r.priceEngine.plannedEntry,
     cellClass: () => 'text-slate-200' },
+  { key: 'pe_buy_limit', label: 'Buy limit ₹', width: 100, align: 'right',
+    fmt: r => nextSessionBuyLimit(r)?.toFixed(2) ?? '—',
+    numVal: r => nextSessionBuyLimit(r) ?? 0,
+    cellClass: () => 'text-emerald-400 font-mono' },
   { key: 'pe_tact',   label: 'Tactical Stop', width: 100, align: 'right',
     headerTipHtml: '<div class="rt-hdr">Gate Cascade v7 — Canonical Stop Model</div>'
       + '<div class="rt-row"><div><span class="rt-badge bg-red">Hard stop</span></div><div><div class="rt-desc">The lower disaster stop is the broker SL-M. It is checked before every target and can never be shielded.</div></div></div>'
@@ -1662,9 +1664,9 @@ const COLUMNS: ColDef[] = [
 type ScannerSubTab = 'overview' | 'screening' | 'tradeplan' | 'momentum' | 'statistics' | 'advanced' | 'all';
 
 const SUBTAB_KEYS: Record<ScannerSubTab, Set<string>> = {
-  overview: new Set(['symbol','sector','conviction','stage','confluenceScore','archetypeType','sat_signal','inflectionScore','confidence','cmp','dayChg','atr14pct','candle','candleDNA','guppy','pe_entry','pe_tact','pe_risk','pe_rr','pe_rr_verdict','brain','ucScore','ucArchetype','pcaScore','monster','zone_exp','atr_state','vol_badge','rs_rank','tf_align','momentumScore','statsScore','ors_reversal','nearBrk','brkTier','xgbScore','survivalProb','bayesWR','dd52WH','missing','track_btn']),
+  overview: new Set(['symbol','sector','conviction','stage','confluenceScore','archetypeType','sat_signal','inflectionScore','confidence','cmp','dayChg','atr14pct','candle','candleDNA','guppy','pe_entry','pe_buy_limit','pe_tact','pe_risk','pe_rr','pe_rr_verdict','brain','ucScore','ucArchetype','pcaScore','monster','zone_exp','atr_state','vol_badge','rs_rank','tf_align','momentumScore','statsScore','ors_reversal','nearBrk','brkTier','xgbScore','survivalProb','bayesWR','dd52WH','missing','track_btn']),
   screening: new Set(['symbol','stage','clDep','clHP','clElt','clUS','clSN','ors_reversal','volRatio20','atrPct14Pctl120','zone_atr','closeLoc','upperWickPct','ultraPrecisionScore','volatilityExpansionRatio']),
-  tradeplan: new Set(['symbol','stage','cmp','candle','guppy','ema10','ema21','ema55','sma200','pe_er','pe_entry','pe_tact','pe_risk','pe_rr','pe_rr_verdict','pe_rps','pe_t1','pe_t2','pe_t3r','pivot_pp','pivot_r1','pivot_s1','pe_gap','pe_gATR','pe_status','pe_valid','pe_chT1','pe_chT2','track_btn']),
+  tradeplan: new Set(['symbol','stage','cmp','candle','guppy','ema10','ema21','ema55','sma200','pe_er','pe_entry','pe_buy_limit','pe_tact','pe_risk','pe_rr','pe_rr_verdict','pe_rps','pe_t1','pe_t2','pe_t3r','pivot_pp','pivot_r1','pivot_s1','pe_gap','pe_gATR','pe_status','pe_valid','pe_chT1','pe_chT2','track_btn']),
   momentum: new Set(['symbol','stage','sat_signal','archetypeType','confluenceScore','brain','ucScore','pcaScore','monster','candleDNA','momentumScore','emaAligned','higherLow','volDryUp','obvSlope','adx14','gapRR','rsNifty','clenow','ultraPrecisionScore','volatilityExpansionRatio','volRatio20']),
   statistics: new Set(['symbol','stage','statsScore','guppy','ttmSqz','ttmMom','rsi14','cci34','volZ','bbPctl','hurst','dd52WH','pct52WL','brkTier','sharpe','insBar']),
   advanced: new Set(['symbol','stage','adv_utbot','adv_score','adv_fer','adv_cusum','adv_mwc','adv_tram','adv_cleanmom','adv_regime','adv_vram','adv_pic']),
@@ -3348,9 +3350,9 @@ function HomePageInner() {
             entryPrice: r.priceEngine.plannedEntry,
             entryDate: r.lastDate || new Date(Date.now() + 19800000).toISOString().slice(0, 10),
             stopLoss: r.priceEngine.tacticalStop < r.priceEngine.plannedEntry ? r.priceEngine.tacticalStop : 0,
-            target1: r.priceEngine.target5,
-            target2: r.priceEngine.target7,
-            target3: r.priceEngine.target10,
+            target1: fixedTradeTargets(r.priceEngine.plannedEntry).target5,
+            target2: fixedTradeTargets(r.priceEngine.plannedEntry).target7,
+            target3: fixedTradeTargets(r.priceEngine.plannedEntry).target10,
             disasterStop: r.priceEngine.disasterStop,
             paramSetKey: r.paramSetKey,
             sector: getSectorTag(r.symbol),
@@ -3641,6 +3643,10 @@ function HomePageInner() {
 
   // Track a trade (#2)
   async function trackTrade(r: AnalysisResult) {
+    if (r.stage.includes('BUY') && !isTradePromotedSignal(r)) {
+      alert(`${r.symbol}: This setup did not pass the trade filters. Refresh the scan for its current classification.`);
+      return;
+    }
     if (!(r.priceEngine.plannedEntry > 0 && r.priceEngine.target5 > r.priceEngine.plannedEntry)) {
       let history = candleCache[r.symbol];
       const signalIndex = (bars: Candle[]) => bars.findIndex(bar =>
@@ -3720,8 +3726,8 @@ function HomePageInner() {
       id: crypto.randomUUID(),
       symbol: r.symbol, stage: r.stage, entryPrice: r.priceEngine.plannedEntry,
       entryDate: r.lastDate || new Date(Date.now() + 19800000).toISOString().slice(0, 10), stopLoss: r.priceEngine.tacticalStop < r.priceEngine.plannedEntry ? r.priceEngine.tacticalStop : 0,
-      target1: r.priceEngine.target5, target2: r.priceEngine.target7,
-      target3: r.priceEngine.target10, disasterStop: r.priceEngine.disasterStop > 0 && r.priceEngine.disasterStop < r.priceEngine.plannedEntry ? r.priceEngine.disasterStop : 0,
+      target1: fixedTradeTargets(r.priceEngine.plannedEntry).target5, target2: fixedTradeTargets(r.priceEngine.plannedEntry).target7,
+      target3: fixedTradeTargets(r.priceEngine.plannedEntry).target10, disasterStop: r.priceEngine.disasterStop > 0 && r.priceEngine.disasterStop < r.priceEngine.plannedEntry ? r.priceEngine.disasterStop : 0,
       paramSetKey: r.paramSetKey, sector: getSectorTag(r.symbol),
       conviction: computeConviction(r), edgeScore: computeEdgeScore(r), status: 'open',
       candlePattern: r.stats?.candlePattern || undefined,
@@ -7472,7 +7478,7 @@ function HomePageInner() {
                           let advanced = false;
                           for (const key of ARCH_KEYS) {
                             let res: ReturnType<typeof analyzeStock> | undefined;
-                            try { res = analyzeStock(w, key, false); } catch (_e) { continue; }
+                            try { res = analyzeStock(w, key); } catch (_e) { continue; }
                             if (!res || !['BUY', 'STRONG_BUY', 'ULTRA_STRONG_BUY'].includes(res.stage)) continue;
                             const pe = res.priceEngine;
                             if (!pe?.tradeValid || pe.tacticalStop <= 0 || pe.target5 <= pe.plannedEntry) continue;
@@ -7480,7 +7486,7 @@ function HomePageInner() {
                             if (!eBar) { i++; advanced = true; break; }
                             const plannedEntry = pe.plannedEntry;
                             const stop  = pe.tacticalStop;
-                            const t1 = pe.target5, t2 = pe.target7, t3 = pe.target10;
+                            if (!isTradePromotedSignal(res)) continue;
                             let entryFillType: BacktestTrade['entryFillType'] = 'trigger';
                             let entry = plannedEntry * 1.0005;
                             const gapThroughPct = plannedEntry > 0 ? (eBar.o - plannedEntry) / plannedEntry * 100 : 0;
@@ -7493,9 +7499,10 @@ function HomePageInner() {
                               // Signal did not trigger on the next session.
                               i++; advanced = true; break;
                             }
-                            if (entry <= stop || entry >= t1) { i++; advanced = true; break; }
+                            const { target5: t1, target7: t2, target10: t3 } = fixedTradeTargets(entry);
+                            if (entry <= stop || t3 - entry < entry - stop) { i++; advanced = true; break; }
                             const maxHold = pe.maxHoldBars ?? 20;
-                            if (bars.length - (i + 2) < maxHold) { i++; advanced = true; break; }
+                            if (bars.length - (i + 1) < maxHold) { i++; advanced = true; break; }
                             const hardStop = pe.disasterStop > 0 && pe.disasterStop < stop ? pe.disasterStop : stop;
                             if (entry <= hardStop) { i++; advanced = true; break; }
                             const entryDate = new Date((eBar.ts + 19800) * 1000).toISOString().slice(0, 10);
@@ -7517,8 +7524,8 @@ function HomePageInner() {
                               atr14AtEntry: pe.atr14AtEntry,
                               maxHoldBars: maxHold,
                             };
-                            const preEntry = bars.slice(Math.max(0, i - 29), i + 2);
-                            const sinceEntry = bars.slice(i + 2, i + 2 + maxHold);
+                            const preEntry = bars.slice(Math.max(0, i - 29), i + 1);
+                            const sinceEntry = bars.slice(i + 1, i + 1 + maxHold);
                             const validation = validateTrade(replayTrade, sinceEntry, {
                               preEntryCandles: preEntry,
                               maxHoldBars: maxHold,
@@ -7529,7 +7536,7 @@ function HomePageInner() {
                               break;
                             }
 
-                            const exitI = Math.min(i + 1 + validation.daysHeld, bars.length - 1);
+                            const exitI = Math.min(i + validation.daysHeld, bars.length - 1);
                             const exitType: BacktestTrade['exitType'] = validation.status === 'stopped'
                               ? 'stopped'
                               : validation.status === 'hit_t3'

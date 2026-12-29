@@ -24,6 +24,7 @@ export type StageRating = 'NO_SIGNAL' | 'COMPRESSION_WATCH' | 'EARLY_INFLECTION'
 export type ParamSetKey = 'optimized_deployable_20plus' | 'optimized_highprecision_15plus' | 'optimized_elite_10plus' | 'optimized_ultraselective_8plus' | 'sniper_95plus' | 'ors_prime_reversal' | 'circuit_breaker_v2';
 
 export interface ParamSet {
+  nextSessionBuyLimitPct?: number;
   name: string; tag: string;
   minAvgTurnover20: number; maxATRPct14Pctl120: number;
   maxPre10AvgRangeATR: number; maxPre10ExpansionCount: number; expansionATRMultiplier: number;
@@ -414,11 +415,20 @@ export function analyzeStockMulti(candles: Candle[], symbol: string): MultiAnaly
     const patternGate = !PARAM_SETS[key].patternOnly || r.stageSource === 'pattern';
     // MP-SB+ gate: surface only at STRONG_BUY+ (OOS: WR 71.4→84.4%, PF 1.52→3.96 — enhancement_backtest_v2 2026-11-12)
     const sbGate = key !== 'optimized_elite_10plus' || stageRank[r.stage] >= stageRank['STRONG_BUY'];
-    if (ucGate && patternGate && sbGate && ['BUY', 'STRONG_BUY', 'ULTRA_STRONG_BUY'].includes(r.stage)) {
+    // Use the same final eligibility decision as the trade sheet.  Stage and
+    // UC score alone are not sufficient because practical risk, target,
+    // candle-quality, and archetype-specific gates are applied later in
+    // analyzeStock(). Keeping this check here prevents the scanner from
+    // surfacing a BUY that cannot produce a valid trade plan.
+    if (ucGate && patternGate && sbGate && r.tradePromoted === true &&
+        ['BUY', 'STRONG_BUY', 'ULTRA_STRONG_BUY'].includes(r.stage)) {
       passedSets.push(key);
     }
-    if (ucGate && (!best || stageRank[r.stage] > stageRank[best.stage] ||
-       (stageRank[r.stage] === stageRank[best.stage] && r.inflectionScore > best.inflectionScore))) {
+    const rIsTradeable = r.tradePromoted === true;
+    const bestIsTradeable = best?.tradePromoted === true;
+    if (!best || (rIsTradeable && !bestIsTradeable) ||
+       (rIsTradeable === bestIsTradeable && stageRank[r.stage] > stageRank[best.stage]) ||
+       (rIsTradeable === bestIsTradeable && stageRank[r.stage] === stageRank[best.stage] && r.inflectionScore > best.inflectionScore)) {
       best = r;
     }
   }
@@ -432,9 +442,10 @@ export function analyzeStockMulti(candles: Candle[], symbol: string): MultiAnaly
     score: orsR.orsScore ?? 0,
     confirmed: orsR.orsConfirmed ?? false,
   };
-  if (['BUY', 'STRONG_BUY', 'ULTRA_STRONG_BUY'].includes(orsR.stage)) {
+  if (orsR.tradePromoted === true && ['BUY', 'STRONG_BUY', 'ULTRA_STRONG_BUY'].includes(orsR.stage)) {
     passedSets.push('ors_prime_reversal');
-    if (!best || stageRank[orsR.stage] > stageRank[best.stage] ||
+    const bestIsTradeable = best?.tradePromoted === true;
+    if (!best || !bestIsTradeable || stageRank[orsR.stage] > stageRank[best.stage] ||
        (stageRank[orsR.stage] === stageRank[best.stage] && orsR.inflectionScore > best.inflectionScore)) {
       best = orsR;
     }
@@ -486,7 +497,8 @@ export const PARAM_SETS: Record<ParamSetKey, ParamSet> = {
     breakoutMultiplier: 1.001,
     minExactRangeATR14: 1.2, maxExactRangeATR14: 5.0,
     minExactVolRatio20: 2.5, minExactVolVsPre5: 3.5,                                        // v14: vp5 2.5→3.5 (stronger volume confirmation required)
-    minCloseLoc: 75, maxUpperWickPct: 18, minBodyPct: 65, maxCandleRisk: 10.0,              // V4 structural: closeLoc 68→75 (V4 best gate; baked into engine)
+    minCloseLoc: 75, maxUpperWickPct: 12, minBodyPct: 65, maxCandleRisk: 10.0,
+    nextSessionBuyLimitPct: 0.5,
     minUltraPrecisionScore: 80, minRSI2: 50,                                                // v14: prec 75→80 (higher signal quality floor)
     minVolatilityExpansionRatio: 2.0, minCandleQualityScore: 2,
     maxCloseAboveZonePct: 3.5,                                                               // v14: 6.0→3.5 (must break out cleanly, not extended)
@@ -2893,26 +2905,8 @@ function archetypePriceEngine(entry: number, atr14: number, sw5Low = 0, archetyp
   const riskAbs = Math.max(entry * 0.01, entry - stop);
   const riskPct = entry > 0 ? riskAbs / entry * 100 : 2;
 
-  // ── T1/T2/T3: per-archetype, OOS hyper-optimizer (2026-07-24, n=1617 symbols) ──
-  //   VF  : t1M=0.75 (VOLATILE-only gate, ATR 2.5–4%): T1=1.875–3.0%; HIGH-band excluded (WR=38.3%)
-  //   MP HIGH  : t1M=1.10 — Phase5 optimizer: +17pp WR, escT1 32%→63%
-  //   MP !HIGH : t1M=1.60 — VOLATILE/NORMAL both converge to ~5% absolute T1
-  //   ORS : t1M=0.75, T3/T1=5.00 — tighter T1 7.6%; tail stays long (escT1 48%→67%, Score +0.74)
-  //   maxprofit_optimizer 2026-08-08, 1415-stock universe, OOS30, objective=max AvgPnL/trade:
-  //   VF: T1=0.85 T2=3.30 T3=6.50 | CC: T1=0.65 T2=3.75 T3=7.50 | PS: T1=0.75 T2=2.80 T3=5.50 | EMA: T1=0.75 T2=4.00 T3=7.50
-  const isORS = archetypeHint === 'ORS';
-  const isVF  = archetypeHint === 'VF';
-  const isCC  = archetypeHint === 'CC';
-  const isPS  = archetypeHint === 'PS';
-  const t1Mult = isMP ? (isHigh ? 1.10 : 1.60) : isORS ? 0.75 : isPS ? 0.75 : isCC ? 0.65 : isVF ? 0.85 : 0.75;
-  const t2Mult = isMP ? t1Mult * (5 / 3) : isORS ? 1.25 : isVF ? 3.30 : isPS ? 2.80 : isCC ? 3.75 : 4.00;
-  const t3Mult = isMP ? t1Mult * (10 / 3) : isORS ? 3.75 : isVF ? 6.50 : isPS ? 5.50 : isCC ? 7.50 : 7.50;
-  const fixedTargetPct = tunedExit(tuneKey, 'targetPct', 0);
-  const t5  = fixedTargetPct > 0 ? tick(entry * (1 + fixedTargetPct / 100)) : tick(entry * (1 + t1Mult * atrPct / 100));
-  const t7  = fixedTargetPct > 0 ? tick(entry * (1 + fixedTargetPct * 1.5 / 100)) : tick(entry * (1 + t2Mult * atrPct / 100));
-  const t10 = fixedTargetPct > 0 ? tick(entry * (1 + fixedTargetPct * 2 / 100)) : tick(Math.max(entry * (1 + t3Mult * atrPct / 100), t7 + 0.05));
-
-  const rewardRisk = riskAbs > 0 ? (t10 - entry) / riskAbs : 0;
+  const { target5: t5, target7: t7, target10: t10 } = fixedTradeTargets(tick(entry));
+  const rewardRisk = riskAbs > 0 ? (t10 - tick(entry)) / riskAbs : 0;
   const disasterStop = tick(entry * (1 - (capPct + 1.0) / 100));
 
   // ── maxHoldBars: per-archetype × ATR-bucket (horizon study, 2026-07-23) ──
@@ -4282,7 +4276,7 @@ export function analyzeStock(candles: Candle[], paramSetKey: ParamSetKey, enrich
       if (paramSetKey === 'optimized_deployable_20plus') {
         // VolumeFootprint → OOS 80% (n=20)
         result.hitRateGate = (
-          rsi14v >= 55 && rsi2v <= 80 && vol >= 2.5 && adxVal >= 30 && body >= 0.3 && cloc >= 0.7
+          rsi14v >= 55 && rsi2v <= 80 && vol >= 2.5 && adxVal >= 30 && body >= 30 && cloc >= 70
         ) ? 'PREMIUM' : 'STANDARD';
 
       } else if (paramSetKey === 'optimized_highprecision_15plus') {
@@ -4317,68 +4311,6 @@ export function analyzeStock(candles: Candle[], paramSetKey: ParamSetKey, enrich
       // tradePromoted. Only CB (circuit_breaker_v2) is watchlist-only; all 5 archetypes
       // (VF/CC/MP/EMA/SNIPER) are active with validated OOS exits as of 2026-08-07.
       result.bodyGate = body >= 35;
-      if (WATCHLIST_ONLY_PARAM_SETS.has(paramSetKey)) {
-        result.tradePromoted = false;
-      } else if (paramSetKey === 'sniper_95plus') {
-        // Grid-opt 2026-08-14: minUcScore=65, minT1Pct=8%, maxHold=5 → OOS WR 69.6%, Sharpe 1.22
-        const _pe = result.priceEngine;
-        const _t1Pct = (_pe?.target5 > 0 && _pe?.plannedEntry > 0)
-          ? ((_pe.target5 - _pe.plannedEntry) / _pe.plannedEntry) * 100
-          : 0;
-        result.tradePromoted = isActionableStage(result.stage)
-          && (result.ucScore ?? 0) >= 65
-          && _t1Pct >= 8
-          && (result.practicalOverlay?.passed ?? false);
-      } else if (paramSetKey === 'optimized_deployable_20plus') {
-        // deployableTuner 2026-08-14: minUcScore=60, minT2Pct(target7)=4%, maxHold=12 → OOS WR=61.9%, Sharpe=0.33
-        // Use target7 (T2) as effective T1 — target5 too tight (p50=2.9%); target7 p50=4.3%
-        const _pe = result.priceEngine;
-        const _t2Pct = (_pe?.target7 > 0 && _pe?.plannedEntry > 0)
-          ? ((_pe.target7 - _pe.plannedEntry) / _pe.plannedEntry) * 100
-          : 0;
-        // PRE_BREAKOUT also actionable for Deployable — backtest: PF 1.21, Sharpe 0.39, OOS WR 77.5%
-        const _deployStage = isActionableStage(result.stage) || result.stage === 'PRE_BREAKOUT';
-        result.tradePromoted = _deployStage
-          && (result.ucScore ?? 0) >= 60
-          && _t2Pct >= 4
-          && (result.practicalOverlay?.passed ?? false);
-      } else if (paramSetKey === 'circuit_breaker_v2') {
-        // v25 (2026-10-23): Pre-Circuit Scout — pre-UC candle setup 1-3d before event.
-        // Old gates (ucScore≥70 + t1Pct≥8) tuned for UC-day trading — obsolete for pre-UC paradigm.
-        // New: conditionsMet≥6 (high-confidence pre-UC pattern) + ucScore≥55 (relaxed: pre-UC day score < UC day).
-        result.tradePromoted = isActionableStage(result.stage)
-          && (result.conditionsMet ?? 0) >= 6
-          && (result.ucScore ?? 0) >= 55
-          && (result.practicalOverlay?.passed ?? false);
-      } else if (paramSetKey === 'optimized_elite_10plus') {
-        // backtest 2026-10-02: BUY stage PF=1.27 drags; SB PF=1.95. Gate to SB+USB only.
-        result.tradePromoted = (result.stage === 'STRONG_BUY' || result.stage === 'ULTRA_STRONG_BUY')
-          && (result.ucScore ?? 0) >= 55
-          && (result.practicalOverlay?.passed ?? false);
-      } else if (paramSetKey === 'optimized_highprecision_15plus') {
-        // ccQuickTuner 2026-08-15: 3 structural data-quality gates exposed by cache analysis
-        // (1) stopGap≥3%: rejects sub-1% stops that halt on first candle's noise (cache p25=0.13%)
-        // (2) ccT1Pct 1–25%: rejects degenerate T1≈entry AND corrupted targets (cache p90=1286%!)
-        // (3) ucScore≥60: minimum signal quality consistent with other param sets
-        const _pe = result.priceEngine;
-        const _entry = _pe?.plannedEntry ?? 0;
-        const _stop  = _pe?.tacticalStop ?? 0;
-        const _t1    = _pe?.target5 ?? 0;
-        const _stopGapPct = (_entry > 0 && _stop > 0 && _stop < _entry)
-          ? ((_entry - _stop) / _entry) * 100 : 0;
-        const _ccT1Pct = (_entry > 0 && _t1 > _entry)
-          ? ((_t1 - _entry) / _entry) * 100 : 0;
-        result.tradePromoted = isActionableStage(result.stage)
-          && (result.ucScore ?? 0) >= 60
-          && _stopGapPct >= 3
-          && _ccT1Pct >= 1
-          && _ccT1Pct <= 25
-          && (result.practicalOverlay?.passed ?? false);
-      } else if (result.practicalOverlay) {
-        result.tradePromoted = isActionableStage(result.stage) && result.practicalOverlay.passed;
-      } else if (paramSetKey === 'ors_prime_reversal') {
-        result.tradePromoted = isActionableStage(result.stage) && result.hitRateGate === 'PREMIUM';
-      }
 
       if (
         (paramSetKey === 'optimized_ultraselective_8plus' || paramSetKey === 'sniper_95plus') &&
@@ -4589,7 +4521,102 @@ export function analyzeStock(candles: Candle[], paramSetKey: ParamSetKey, enrich
     } catch { /* keep undefined */ }
   }
 
-  return ensurePriceLevels(result, candles);
+  ensurePriceLevels(result, candles);
+  if (enrich && !forensicMode) {
+    applyTradeEligibility(result);
+  }
+  return result;
+}
+
+export function nextSessionBuyLimit(r: AnalysisResult): number | null {
+  const pct = PARAM_SETS[r.paramSetKey]?.nextSessionBuyLimitPct;
+  const trigger = r.priceEngine.plannedEntry;
+  if (pct == null || !r.tradePromoted || !r.priceEngine.tradeValid ||
+      !Number.isFinite(trigger) || trigger <= 0) return null;
+  // Round down to the engine's Rs 0.05 tick, never above the price cap.
+  return Math.floor(trigger * (1 + pct / 100) * 20 + 1e-8) / 20;
+}
+
+export function fixedTradeTargets(entry: number) {
+  return {
+    target5: Math.round(entry * 105) / 100,
+    target7: Math.round(entry * 107) / 100,
+    target10: Math.round(entry * 110) / 100,
+  };
+}
+
+function applyTradeEligibility(result: AnalysisResult): void {
+  const paramSetKey = result.paramSetKey;
+  const config = PARAM_SETS[paramSetKey];
+  const buy = STAGE_RANK[result.stage] >= STAGE_RANK.BUY;
+  result.tradePromoted = false;
+  if (WATCHLIST_ONLY_PARAM_SETS.has(paramSetKey)) {
+    result.tradePromoted = false;
+  } else if (paramSetKey === 'sniper_95plus') {
+    result.tradePromoted = isActionableStage(result.stage)
+      && (result.ucScore ?? 0) >= 65
+      && result.hitRateGate === 'PREMIUM';
+  } else if (paramSetKey === 'optimized_deployable_20plus') {
+    // deployableTuner 2026-08-14: minUcScore=60, minT2Pct(target7)=4%, maxHold=12 → OOS WR=61.9%, Sharpe=0.33
+    // Use target7 (T2) as effective T1 — target5 too tight (p50=2.9%); target7 p50=4.3%
+    const _pe = result.priceEngine;
+    const _t2Pct = (_pe?.target7 > 0 && _pe?.plannedEntry > 0)
+      ? ((_pe.target7 - _pe.plannedEntry) / _pe.plannedEntry) * 100
+      : 0;
+    // PRE_BREAKOUT also actionable for Deployable — backtest: PF 1.21, Sharpe 0.39, OOS WR 77.5%
+    const _deployStage = isActionableStage(result.stage) || result.stage === 'PRE_BREAKOUT';
+    result.tradePromoted = _deployStage
+      && (result.ucScore ?? 0) >= 60
+      && _t2Pct >= 4
+      && result.volRatio20 >= 4 && result.upperWickPct >= 0
+      && result.upperWickPct <= config.maxUpperWickPct;
+  } else if (paramSetKey === 'circuit_breaker_v2') {
+    // v25 (2026-10-23): Pre-Circuit Scout — pre-UC candle setup 1-3d before event.
+    // Old gates (ucScore≥70 + t1Pct≥8) tuned for UC-day trading — obsolete for pre-UC paradigm.
+    // New: conditionsMet≥6 (high-confidence pre-UC pattern) + ucScore≥55 (relaxed: pre-UC day score < UC day).
+    result.tradePromoted = isActionableStage(result.stage)
+      && (result.conditionsMet ?? 0) >= 6
+      && (result.ucScore ?? 0) >= 55
+      && (result.practicalOverlay?.passed ?? false);
+  } else if (paramSetKey === 'optimized_elite_10plus') {
+    // backtest 2026-10-02: BUY stage PF=1.27 drags; SB PF=1.95. Gate to SB+USB only.
+    result.tradePromoted = (result.stage === 'STRONG_BUY' || result.stage === 'ULTRA_STRONG_BUY')
+      && (result.ucScore ?? 0) >= 55
+      && (result.practicalOverlay?.passed ?? false);
+  } else if (paramSetKey === 'optimized_highprecision_15plus') {
+    // ccQuickTuner 2026-08-15: 3 structural data-quality gates exposed by cache analysis
+    // (1) stopGap≥3%: rejects sub-1% stops that halt on first candle's noise (cache p25=0.13%)
+    // (2) ccT1Pct 1–25%: rejects degenerate T1≈entry AND corrupted targets (cache p90=1286%!)
+    // (3) ucScore≥60: minimum signal quality consistent with other param sets
+    const _pe = result.priceEngine;
+    const _entry = _pe?.plannedEntry ?? 0;
+    const _stop  = _pe?.tacticalStop ?? 0;
+    const _t1    = _pe?.target5 ?? 0;
+    const _stopGapPct = (_entry > 0 && _stop > 0 && _stop < _entry)
+      ? ((_entry - _stop) / _entry) * 100 : 0;
+    const _ccT1Pct = (_entry > 0 && _t1 > _entry)
+      ? ((_t1 - _entry) / _entry) * 100 : 0;
+    result.tradePromoted = isActionableStage(result.stage)
+      && (result.ucScore ?? 0) >= 60
+      && _stopGapPct >= 3
+      && _ccT1Pct >= 1
+      && _ccT1Pct <= 25
+      && (result.practicalOverlay?.passed ?? false);
+  } else if (result.practicalOverlay) {
+    result.tradePromoted = isActionableStage(result.stage) && result.practicalOverlay.passed;
+  } else if (paramSetKey === 'ors_prime_reversal') {
+    result.tradePromoted = isActionableStage(result.stage) && result.hitRateGate === 'PREMIUM';
+  }
+  const pe = result.priceEngine;
+  const eligible = result.tradePromoted && !config.screenerOnly &&
+    result.stageSource === 'pattern' && (result.ucScore ?? 0) >= (config.minUC ?? 0) &&
+    pe.plannedEntry > 0 && pe.target5 > pe.plannedEntry &&
+    pe.tacticalStop > 0 && pe.tacticalStop < pe.plannedEntry;
+  result.tradePromoted = !!eligible && pe.tradeValid && buy;
+  if (!result.tradePromoted) pe.tradeValid = false;
+  if (buy && !result.tradePromoted) {
+    result.stage = 'EARLY_INFLECTION';
+  }
 }
 
 const ACTIONABLE_STAGES = new Set<StageRating>(['ULTRA_STRONG_BUY', 'STRONG_BUY', 'BUY', 'PRE_BREAKOUT']);
@@ -4616,11 +4643,6 @@ export function ensurePriceLevels(result: AnalysisResult, candles: Candle[]): An
   const sw10Low = endIdx >= 9 ? Math.min(...candles.slice(endIdx - 9, endIdx + 1).map(b => b.l)) : sw5Low;
   const wyckoffStop = computeWyckoffStop(candles, endIdx, sw10Low, atr14);
   const pe = archetypePriceEngine(sig.c, atr14, sw5Low, ARCH_PRICE_HINT[result.archetypeType ?? ''] ?? '', wyckoffStop);
-  if (early) {
-    pe.target5 = Math.round(pe.plannedEntry * 105) / 100;
-    pe.target7 = Math.round(pe.plannedEntry * 107) / 100;
-    pe.target10 = Math.round(pe.plannedEntry * 110) / 100;
-  }
   pe.breakoutTier = result.priceEngine?.breakoutTier ?? pe.breakoutTier;
   result.priceEngine = pe;
   return result;

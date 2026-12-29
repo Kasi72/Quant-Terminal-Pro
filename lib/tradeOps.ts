@@ -3,10 +3,12 @@
 // See LICENSE file in the project root for full licence terms.
 
 import type { AnalysisResult, StageRating, Candle } from './stockEngine';
+import { nextSessionBuyLimit } from './stockEngine';
 
 // ─── #1: Trade Sheet ─────────────────────────────────────────────────────────
 
 export interface TradeSheet {
+  buyLimit?: number;
   symbol: string;
   action: 'BUY';
   entry: number;
@@ -47,12 +49,15 @@ export function generateTradeSheet(r: AnalysisResult, accountSize: number, riskP
   const safeT2 = Number.isFinite(r.priceEngine.target7) ? r.priceEngine.target7 : entry + riskPerShare * 3;
   const safeT3 = Number.isFinite(r.priceEngine.target10) ? r.priceEngine.target10 : entry + riskPerShare * 5;
   const maxRisk = accountSize * (riskPct / 100);
-  const qty = Math.floor(maxRisk / riskPerShare);
+  const buyLimit = nextSessionBuyLimit(r);
+  if (r.paramSetKey === 'optimized_deployable_20plus' && buyLimit === null) return null;
+  const qty = Math.floor(maxRisk / ((buyLimit ?? entry) - hardStop));
   if (qty <= 0) return null;
   const beTrigger = safeT1;
   return {
     symbol: r.symbol,
     action: 'BUY',
+    buyLimit: buyLimit ?? undefined,
     entry: Math.round(entry * 100) / 100,
     qty,
     stopLoss: Math.round(hardStop * 100) / 100,
@@ -64,8 +69,8 @@ export function generateTradeSheet(r: AnalysisResult, accountSize: number, riskP
     breakEvenTrigger: Math.round(beTrigger * 100) / 100,
     breakEvenStop:   Math.round(entry * 100) / 100,
     trailRule: `Review stop exits next session open after a confirmed close. Sell 50% at T1 ₹${safeT1.toFixed(2)}; keep the remaining 50% protected by the review/trail floor until T2, then use the hard chandelier trail.`,
-    totalCost: Math.round(qty * entry),
-    maxRisk: Math.round(qty * riskPerShare),
+    totalCost: Math.round(qty * (buyLimit ?? entry)),
+    maxRisk: Math.round(qty * ((buyLimit ?? entry) - hardStop)),
     riskPct,
   };
 }
@@ -79,7 +84,8 @@ export function tradeSheetToClipboard(ts: TradeSheet): string {
     `═══ TRADE SHEET ═══`,
     `SYMBOL: ${ts.symbol}`,
     `ACTION: ${ts.action}`,
-    `ENTRY: ₹${ts.entry.toFixed(2)} (Limit)`,
+    ts.buyLimit == null ? `ENTRY: ₹${ts.entry.toFixed(2)} (Limit)`
+      : `BUY STOP-LIMIT: trigger ₹${ts.entry.toFixed(2)} | limit ₹${ts.buyLimit.toFixed(2)} | next session only\nTargets shown at trigger. Recalculate from actual fill.`,
     `QTY: ${ts.qty} shares`,
     `HARD STOP: ₹${ts.hardStop.toFixed(2)} (broker SL-M; always executes)`,
     `REVIEW STOP: ₹${ts.reviewStop.toFixed(2)} (close-confirmed; exit next session open)`,
