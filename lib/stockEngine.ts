@@ -246,6 +246,7 @@ export interface AnalysisResult {
   //   closeLoc(d=0.55)→40pts, rsi2(d=0.43)→25pts, vol(d=0.27)→20pts, range(d=0.23)→10pts, body(d=0.17)→5pts
   ucScore?: number;        // 0-100 composite UC probability score
   eligibilityUC?: number;
+  vfSelective?: { prior: number; gap: number };
   forensicReview?: ChecklistItem[];
   ucGoldmine?: boolean;    // Vol>3x + (CL>75 OR RSI2>70) → ~58-60% UC precision (entry tier)
   ucStrong?: boolean;      // Vol>3x + CL>75 → 70.8% UC precision (goldmine N=24, 2026-08-11)
@@ -4531,6 +4532,16 @@ export function analyzeStock(candles: Candle[], paramSetKey: ParamSetKey, enrich
       result.forensicReview = evaluateForensicOverlay(params, result.candleDNA, result.advanced, result.stats).checklist;
     }
     applyTradeEligibility(result);
+    if (paramSetKey === 'optimized_deployable_20plus' && result.tradePromoted && candles.length >= 6) {
+      const previous = candles[candles.length - 2].c;
+      const start = candles[candles.length - 6].c;
+      const open = candles[candles.length - 1].o;
+      if ([previous, start, open].every(p => Number.isFinite(p) && p > 0)) {
+        const prior = 100 * (previous / start - 1);
+        const gap = 100 * (open / previous - 1);
+        if (prior >= 12 - 1e-10 && gap <= 2 + 1e-10) result.vfSelective = { prior, gap };
+      }
+    }
   }
   return result;
 }

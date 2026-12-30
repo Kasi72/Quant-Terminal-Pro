@@ -323,6 +323,11 @@ function signalQualityTier(r: AnalysisResult): number {
   return r.stage === 'PRE_BREAKOUT' ? 2 : 3;
 }
 
+function isSelectiveBuy(r: AnalysisResult): boolean {
+  return r.stage === 'BUY' && r.paramSetKey === 'optimized_deployable_20plus' &&
+    !!r.vfSelective && isTradePromotedSignal(r);
+}
+
 function isTradePromotedSignal(r: AnalysisResult): boolean {
   if (!isActionableSignal(r)) return false;
   if (isWatchOnlySignal(r)) return false;
@@ -594,7 +599,7 @@ const COLUMNS: ColDef[] = [
     fmt: r => '',  // rendered custom in cell
     numVal: r => computeConviction(r),
     cellClass: () => '' },
-  { key: 'stage',     label: 'Stage',       width: 155, align: 'left',
+  { key: 'stage',     label: 'Stage',       width: 210, align: 'left',
     numVal: r => ['NO_SIGNAL','COMPRESSION_WATCH','EARLY_INFLECTION','PRE_BREAKOUT','BUY','STRONG_BUY','ULTRA_STRONG_BUY'].indexOf(r.stage),
     headerTipHtml: '<div class="rt-hdr">Stage — Classification Logic</div>'
       + '<div class="rt-row"><div><span class="rt-badge bg-neon">ULTRA STRONG BUY</span></div><div><div class="rt-desc">100% conditions met + score ≥ archetype ultraT threshold (88-85 depending on archetype). Rarest — full pattern + peak quality.</div></div></div>'
@@ -608,6 +613,7 @@ const COLUMNS: ColDef[] = [
       const hasMom = !!r.monster?.badges?.some(b => b.type === 'MOM');
       const isElite = r.stage === 'STRONG_BUY' && r.paramSetKey === 'optimized_highprecision_15plus';
       const base = STAGE_CONFIG[r.stage].label;
+      if (isSelectiveBuy(r)) return 'Selective BUY' + (hasMom ? ' 🚀MOM' : '');
       return base + (isElite ? ' ⭐ELITE' : '') + (hasMom ? ' 🚀MOM' : '');
     },
     cellClass: r => {
@@ -1846,7 +1852,7 @@ function HomePageInner() {
   const [stageFilter, setStageFilter] = useState<StageRating | 'ALL'>('ALL');
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [sortCol, setSortCol] = useState('stage');
-  const [strongOnly, setStrongOnly] = useState(false);
+  const [strongOnly, setStrongOnly] = useState<'strong' | 'selective' | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [globalSearch, setGlobalSearch] = useState('');
   const [colFilters, setColFilters] = useState<Record<string, string>>({});
@@ -3555,7 +3561,8 @@ function HomePageInner() {
     });
 
     if (strongOnly) rows = rows.filter(r => r.paramSetKey === 'optimized_deployable_20plus' &&
-      (r.stage === 'STRONG_BUY' || r.stage === 'ULTRA_STRONG_BUY') && isTradePromotedSignal(r));
+      ((r.stage === 'STRONG_BUY' || r.stage === 'ULTRA_STRONG_BUY') && isTradePromotedSignal(r) ||
+        strongOnly === 'selective' && isSelectiveBuy(r)));
 
     // Quick filter (#8)
     if (quickFilter !== 'all') {
@@ -10965,10 +10972,13 @@ function HomePageInner() {
                   {st.emoji} {st.label}
                 </button>
               ))}
-              <button aria-pressed={strongOnly} onClick={() => setStrongOnly(v => !v)}
-                className={`ml-auto px-2 h-6 border rounded text-[11px] whitespace-nowrap ${strongOnly ? 'text-emerald-300 border-emerald-500' : 'text-slate-300 border-slate-700'}`}>
-                VF Strong Buy+ {strongOnly ? '✓' : ''}
-              </button>
+              {(['strong', 'selective'] as const).map(mode => (
+                <button key={mode} aria-pressed={strongOnly === mode} onClick={() => setStrongOnly(v => v === mode ? null : mode)}
+                  title={mode === 'selective' ? 'Includes approved VF BUY with prior four-session gain ≥12% and signal-day gap ≤2%' : 'Approved VF Strong and Ultra buys'}
+                  className={`px-2 h-6 border rounded text-[11px] whitespace-nowrap ${mode === 'strong' ? 'ml-auto' : ''} ${strongOnly === mode ? 'text-emerald-300 border-emerald-500' : 'text-slate-300 border-slate-700'}`}>
+                  {mode === 'strong' ? 'VF Strong Buy+' : 'VF Strong + Selective'} {strongOnly === mode ? '✓' : ''}
+                </button>
+              ))}
             </div>
           )}
 
@@ -11266,12 +11276,14 @@ function HomePageInner() {
                                 const cfg = STAGE_CONFIG[row.stage];
                                 const hasMom = !!row.monster?.badges?.some((b: {type: string}) => b.type === 'MOM');
                                 const isElite = row.stage === 'STRONG_BUY' && row.paramSetKey === 'optimized_highprecision_15plus';
-                                const label = cfg.label + (isElite ? ' ⭐' : '') + (hasMom ? ' 🚀' : '');
-                                const textCol = isElite ? '#FFD700' : cfg.textColor;
+                                const selective = isSelectiveBuy(row) ? row.vfSelective : undefined;
+                                const label = (selective ? 'Selective BUY' : cfg.label) + (isElite ? ' ⭐' : '') + (hasMom ? ' 🚀' : '');
+                                const textCol = selective ? '#22d3ee' : isElite ? '#FFD700' : cfg.textColor;
                                 const bg = isElite ? '#FFD70020' : cfg.bgColor;
                                 return (
                                   <span
                                     className="inline-block px-1.5 py-0.5 rounded text-[9px] font-bold whitespace-nowrap"
+                                    title={selective ? `Prior 4 sessions: ${selective.prior.toFixed(2)}% · Signal-day gap: ${selective.gap.toFixed(2)}%` : undefined}
                                     style={{ color: textCol, backgroundColor: bg, border: `1px solid ${textCol}50` }}
                                   >
                                     {label}
